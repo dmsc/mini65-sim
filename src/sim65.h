@@ -163,6 +163,13 @@ void sim65_add_callback(sim65 s, unsigned addr, sim65_callback cb, enum sim65_cb
 void sim65_add_callback_range(sim65 s, unsigned addr, unsigned len,
                               sim65_callback cb, enum sim65_cb_type type);
 
+/// Adds a breakpoint that dumps the full 64K memory to a file the first time
+/// the PC reaches the given address. The file is named
+/// "atarisim-<addr>.<n>.dump", where <addr> is the address in hex and <n> is
+/// the first number that does not overwrite an existing file.
+/// @returns 0 on success, non-zero if the address is invalid or out of memory.
+int sim65_add_dump_breakpoint(sim65 s, unsigned addr);
+
 /// Sets or clear a flag in the simulation flag register
 void sim65_set_flags(sim65 s, uint8_t flag, uint8_t val);
 

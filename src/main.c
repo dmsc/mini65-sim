@@ -36,6 +36,9 @@ static void print_help(void)
                     " -d: Print debug messages to standard error\n"
                     " -b: Use binary for standard input and output, the default is to\n"
                     "     translate ATASCII to ASCII and vice-versa\n"
+                    " -B <addr>: Dump the full 64K memory to 'atarisim-<addr>.<n>.dump'\n"
+                    "            the first time execution reaches the given address.\n"
+                    "            Can be used multiple times.\n"
                     " -D: Don´t emulate DOS device.\n"
                     " -o <opt>:  Set advanced emulation options.\n"
                     " -R <path>: Set a root path for emulated DOS device.\n"
@@ -180,7 +183,7 @@ int main(int argc, char **argv)
     if (!s)
         exit_error("internal error");
 
-    while ((opt = getopt(argc, argv, "t:dbhr:l:e:p:P:I:DR:o:")) != -1)
+    while ((opt = getopt(argc, argv, "t:dbhr:l:e:p:P:I:DR:o:B:")) != -1)
     {
         switch (opt)
         {
@@ -201,6 +204,16 @@ int main(int argc, char **argv)
                 opts.get_char = raw_get_char;
                 opts.put_char = raw_put_char;
                 break;
+            case 'B': // memory dump breakpoint
+            {
+                char *end;
+                unsigned long addr = strtoul(optarg, &end, 0);
+                if (!*optarg || *end || addr > 0xFFFF)
+                    print_error("invalid address for '-B'");
+                if (sim65_add_dump_breakpoint(s, addr))
+                    exit_error("out of memory");
+                break;
+            }
             case 'o': // advanced options
                 if (atari_add_option(&opts, optarg))
                     print_error("invalid advanced options");

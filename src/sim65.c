@@ -17,6 +17,7 @@
  */
 #include "sim65.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <likely.h>
 #include <stdarg.h>
@@ -24,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define MAXRAM (0x20000)
 
@@ -78,6 +80,7 @@ struct sim65s
     } prof;
     unsigned wmem; // Used by the profiler to detect write to memory
     char *labels;
+    uint8_t *bp_dump; // Bit table of addresses that dump memory on execution
 };
 
 // Check if we should exit given this error, or simply log it
@@ -172,7 +175,72 @@ sim65 sim65_new()
 void sim65_free(sim65 s)
 {
     free(s->labels);
+    free(s->bp_dump);
     free(s);
+}
+
+int sim65_add_dump_breakpoint(sim65 s, unsigned addr)
+{
+    if (addr > 0xFFFF)
+        return -1;
+    if (!s->bp_dump)
+    {
+        s->bp_dump = calloc(0x10000 / 8, 1);
+        if (!s->bp_dump)
+            return -1;
+    }
+    s->bp_dump[addr >> 3] |= 1 << (addr & 7);
+    return 0;
+}
+
+static void dump_memory(sim65 s, unsigned addr)
+{
+    char fname[64];
+    unsigned num;
+    FILE *f = 0;
+
+    // Find the first unused file name, creating the file atomically so that
+    // an existing file is never overwritten.
+    for (num = 0;; num++)
+    {
+        snprintf(fname, sizeof(fname), "atarisim-%04X.%u.dump", addr, num);
+        int fd = open(fname, O_WRONLY | O_CREAT | O_EXCL, 0644);
+        if (fd >= 0)
+        {
+            f = fdopen(fd, "wb");
+            if (!f)
+            {
+                int e = errno;
+                close(fd);
+                unlink(fname);
+                errno = e;
+            }
+            break;
+        }
+        if (errno != EEXIST)
+            break;
+    }
+
+    if (!f)
+    {
+        sim65_eprintf(s, "can't create dump file '%s': %s", fname, strerror(errno));
+        return;
+    }
+    if (fwrite(s->mem, 1, 0x10000, f) != 0x10000)
+        sim65_eprintf(s, "error writing dump file '%s': %s", fname, strerror(errno));
+    else
+        sim65_dprintf(s, "Memory dumped to '%s'", fname);
+    fclose(f);
+}
+
+static void check_dump_breakpoint(sim65 s, unsigned addr)
+{
+    if (unlikely(s->bp_dump && (s->bp_dump[addr >> 3] & (1 << (addr & 7)))))
+    {
+        // Remove the breakpoint, memory is dumped only the first time
+        s->bp_dump[addr >> 3] &= ~(1 << (addr & 7));
+        dump_memory(s, addr);
+    }
 }
 
 void sim65_add_ram(sim65 s, unsigned addr, unsigned len)
@@ -835,6 +903,9 @@ static void do_rti(sim65 s)
 static int next(sim65 s)
 {
     unsigned ins, data, val;
+
+    // Dump memory if this address is a breakpoint
+    check_dump_breakpoint(s, s->r.pc);
 
     // See if out vector
     if (s->cb_exec[s->r.pc])
