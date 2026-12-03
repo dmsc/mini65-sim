@@ -230,6 +230,10 @@ int sim65_load_profile_data(sim65 s, const char *fname);
 /// Returns name of label in given location, or null pointer if not found
 const char *sim65_get_label(const sim65 s, uint16_t addr);
 
+/// Returns the address of the given label.
+/// @returns 0 if found, storing the address in addr, non-zero otherwise.
+int sim65_get_label_addr(const sim65 s, const char *name, uint16_t *addr);
+
 /// Disassembles the givenn address to the buffer, length should be > 128.
 /// @returns the same buffer passed.
 char *sim65_disassemble(const sim65 s, char *buf, uint16_t addr);

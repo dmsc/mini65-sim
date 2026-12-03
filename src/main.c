@@ -38,6 +38,7 @@ static void print_help(void)
                     "     translate ATASCII to ASCII and vice-versa\n"
                     " -B <addr>: Dump the full 64K memory to 'atarisim-<addr>.<n>.dump'\n"
                     "            the first time execution reaches the given address.\n"
+                    "            <addr> can be a number or a label loaded with '-l'.\n"
                     "            Can be used multiple times.\n"
                     " -D: Don´t emulate DOS device.\n"
                     " -o <opt>:  Set advanced emulation options.\n"
@@ -78,6 +79,26 @@ static void exit_error(const char *text)
 {
     fprintf(stderr, "%s: %s.\n", prog_name, text);
     exit(1);
+}
+
+// Resolve a "-B" argument, that can be a numeric address or a label name
+static unsigned get_breakpoint_addr(const sim65 s, const char *arg)
+{
+    char *end;
+    unsigned long addr = strtoul(arg, &end, 0);
+    if (*arg && !*end)
+    {
+        if (addr <= 0xFFFF)
+            return addr;
+    }
+    else
+    {
+        uint16_t laddr;
+        if (!sim65_get_label_addr(s, arg, &laddr))
+            return laddr;
+    }
+    print_error("invalid address or unknown label for '-B'");
+    return 0;
 }
 
 static void store_prof(const char *fname, sim65 s)
@@ -183,6 +204,13 @@ int main(int argc, char **argv)
     if (!s)
         exit_error("internal error");
 
+    // Collect breakpoint arguments, resolved after all label files are loaded.
+    // The "-B" option takes an address or a label name.
+    const char **bp_args = calloc(argc, sizeof(char *));
+    if (!bp_args)
+        exit_error("out of memory");
+    int nbp = 0;
+
     while ((opt = getopt(argc, argv, "t:dbhr:l:e:p:P:I:DR:o:B:")) != -1)
     {
         switch (opt)
@@ -205,15 +233,8 @@ int main(int argc, char **argv)
                 opts.put_char = raw_put_char;
                 break;
             case 'B': // memory dump breakpoint
-            {
-                char *end;
-                unsigned long addr = strtoul(optarg, &end, 0);
-                if (!*optarg || *end || addr > 0xFFFF)
-                    print_error("invalid address for '-B'");
-                if (sim65_add_dump_breakpoint(s, addr))
-                    exit_error("out of memory");
+                bp_args[nbp++] = optarg;
                 break;
-            }
             case 'o': // advanced options
                 if (atari_add_option(&opts, optarg))
                     print_error("invalid advanced options");
@@ -250,6 +271,11 @@ int main(int argc, char **argv)
                 print_error(0);
         }
     }
+
+    // Add the breakpoints, now that all label files are loaded
+    for (int i = 0; i < nbp; i++)
+        if (sim65_add_dump_breakpoint(s, get_breakpoint_addr(s, bp_args[i])))
+            exit_error("out of memory");
 
     const char *fname = 0;
     if (optind + 1 < argc && (opts.flags & atari_opt_no_dos))

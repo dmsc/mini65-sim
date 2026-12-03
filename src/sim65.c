@@ -1994,6 +1994,20 @@ const char *sim65_get_label(const sim65 s, uint16_t addr)
     return get_label(s, addr);
 }
 
+int sim65_get_label_addr(const sim65 s, const char *name, uint16_t *addr)
+{
+    if (!s->labels || !name || !*name)
+        return -1;
+    for (unsigned i = 0; i <= 0xFFFF; i++)
+        if (s->labels[i * 32] && !strcmp(s->labels + i * 32, name))
+        {
+            if (addr)
+                *addr = i;
+            return 0;
+        }
+    return -1;
+}
+
 // memswap from CCAN
 #define MEMSWAP_TMP_SIZE 256
 static void memswap(void *a, void *b, size_t n)
