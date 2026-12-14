@@ -518,6 +518,9 @@ static int sim_CIOV(sim65 s, struct sim65_reg *regs, unsigned addr, int data)
 
     cio_do_command(s, regs);
     cio_store(s, regs);
+    // XL OS device calls via GETCHR leave carry set for non-zero status
+    if (com == 6 || com == 7)
+        sim65_set_flags(s, SIM65_FLAG_C, regs->y ? SIM65_FLAG_C : 0);
 
     return 0;
 }

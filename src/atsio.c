@@ -243,6 +243,8 @@ static int sim_SIOV(sim65 s, struct sim65_reg *regs, unsigned addr, int data)
         sim65_set_flags(s, SIM65_FLAG_N, SIM65_FLAG_N);
     else
         sim65_set_flags(s, SIM65_FLAG_N, 0);
+    // The real XL OS SIOV returns with carry set for non-zero status
+    sim65_set_flags(s, SIM65_FLAG_C, e ? SIM65_FLAG_C : 0);
     return 0;
 }
 
