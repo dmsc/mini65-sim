@@ -18,10 +18,10 @@ Currently, the emulated calls are:
 - A standard memory map with usable RAM up to 0xBFFF is provided.
 - SIO disk device, including booting from an ATR disk image.
 
-The only hardware registers emulated are POKEY `RANDOM` register and GTIA
-`CONSOL`.
+The only hardware registers emulated are POKEY `RANDOM`, GTIA `CONSOL`
+and PIA `PORTB` memory banking.
 
-The simulator support tracing to standard error with optional labels.
+The simulator supports tracing to standard error with optional labels.
 
 Memory map and options
 ----------------------
@@ -41,6 +41,9 @@ XL/XE mode is the default (`-o 800` selects the Atari 800 map with
 `$D301` implements 130XE banking: bit 0 selects OS ROM (1) or RAM under
 ROM (0), bits 2-3 select the extended bank at `$4000-$7FFF`, bit 4
 selects base RAM (1) or extended bank (0), and bit 5 is ignored.
+XL mode also uses the XL OS screen defaults: `SAVMSC = $BC40` and
+`MEMTOP = $BC1F`, below the OS ROM.  The hardware I/O window at
+`$D000-$D7FF` always overlays mapped RAM or ROM.
 
 Addresses are shown as `PP:LLLL`, where `PP` is the top two hex digits
 of the 5-digit physical address and `LLLL` is the logical address (the
@@ -49,4 +52,6 @@ low 3 hex digits are shared).
 Advanced options include `-o font` (Atari font at `$E000-$E3FF`) and
 `-o cioload` (install a 6502 XEX loader at `$0400` that reads through
 CIO channel 1 on `C:` from the host XEX file passed on the command line).
+The `-B` dump breakpoint writes the full physical memory image, and
+profiling is keyed by physical address.
 
