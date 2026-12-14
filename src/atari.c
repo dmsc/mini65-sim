@@ -32,6 +32,9 @@
 #define APP_RAM (0xC000) // Usable to applications 0xC000 (48k)
 #define LOW_RAM (0x0700) // Reserved to the OS up to 0x0700 (1.75k)
 #define VID_RAM (0xC000) // Video RAM from 0xC000) (4k reserved for video)
+// XL/XE defaults: screen at top of usable RAM, below the OS ROM
+#define XL_APP_RAM (0xBC1F)
+#define XL_VID_RAM (0xBC40)
 
 enum atari_opts_flags atari_flags = 0;
 
@@ -325,14 +328,16 @@ static void atari_bios_init(sim65 s)
     dpoke(s, 10, 0xFFFF); // DOSVEC, go to DOS vector, use $FFFF as simulation return
     sim65_add_callback_range(s, 0x10, 2, sim_overwrite_dosvec, sim65_cb_write);
     dpoke(s, 14, 0x800); // APPHI, lowest usable RAM area
-    dpoke(s, MEMTOP, APP_RAM);
+    unsigned app_ram = atari_xl_mode ? XL_APP_RAM : APP_RAM;
+    unsigned vid_ram = atari_xl_mode ? XL_VID_RAM : VID_RAM;
+    dpoke(s, MEMTOP, app_ram);
     dpoke(s, MEMLO, LOW_RAM);
     poke(s, CH, 0xFF);
     poke(s, CH1, 0xFF);
-    dpoke(s, SAVMSC, VID_RAM);
+    dpoke(s, SAVMSC, vid_ram);
     poke(s, DINDEX, 0);
     poke(s, OLDCHR, 0);
-    dpoke(s, OLDADR, VID_RAM);
+    dpoke(s, OLDADR, vid_ram);
     // programs writing to the screen directly.
     poke(s, RAMTOP, APP_RAM / 256);
     poke(s, SHFLOK, 64);
