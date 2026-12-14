@@ -25,6 +25,10 @@ void atari_cio_init(sim65 s, int emu_dos);
 // Adds an entry to the device handler table
 int atari_cio_add_hatab(sim65 s, char name, uint16_t address);
 
+// Attach a host XEX file to the emulated C: CIO stream.
+int atari_caset_open_host(const char *name);
+void atari_caset_close_host(void);
+
 // Returns the character at the given position of the emulated text screen,
 // as written through the "E:" device (raw ATASCII, includes inverse bit).
 unsigned char atari_screen_get(int row, int col);

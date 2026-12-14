@@ -52,7 +52,7 @@ $(ODIR):
 
 
 $(ODIR)/atari.o: src/atari.c src/atari.h src/sim65.h src/atcio.h src/atsio.h \
-	src/mathpack.h src/hw.h
+	src/mathpack.h src/hw.h src/atari_font.h src/cioload_bin.h
 $(ODIR)/atcio.o: src/atcio.c src/atcio.h src/atedit.h src/sim65.h src/atari.h src/dosfname.h
 $(ODIR)/atedit.o: src/atedit.c src/atedit.h src/atari.h src/atcio.h src/atari_mem.h src/ciodev.h
 $(ODIR)/atsio.o: src/atsio.c src/atsio.h src/sim65.h src/atari.h

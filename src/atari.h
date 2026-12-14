@@ -62,7 +62,9 @@ enum atari_opts_flags
     // Flag for XL/XE memory map and banking
     atari_opt_xl = 32,
     // Flag for including the Atari character font at $E000-$E3FF
-    atari_opt_font = 64
+    atari_opt_font = 64,
+    // Flag for loading XEX files with the CIO stub instead of directly
+    atari_opt_cioload = 128
 };
 
 typedef struct

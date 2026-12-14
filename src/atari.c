@@ -20,6 +20,7 @@
 #include "atari_mem.h"
 #include "atcio.h"
 #include "atsio.h"
+#include "cioload_bin.h"
 #include "hw.h"
 #include "mathpack.h"
 #include <stdio.h>
@@ -658,8 +659,23 @@ void atari_init(sim65 s, emu_options *opts)
     }
 }
 
+static enum sim65_error atari_cioload(sim65 s, const char *name)
+{
+    if (atari_caset_open_host(name))
+        return sim65_err_user;
+    sim65_dprintf(s, "cioload: installing stub at $0400");
+    // The stub uses RUNAD to remember the first segment start as fallback
+    dpoke(s, RUNAD, 0);
+    sim65_add_data_ram(s, 0x0400, cioload_bin, sizeof(cioload_bin));
+    enum sim65_error e = sim65_call(s, 0, 0x0400);
+    atari_caset_close_host();
+    return e;
+}
+
 enum sim65_error atari_xex_load(sim65 s, const char *name, int check)
 {
+    if (atari_flags & atari_opt_cioload)
+        return atari_cioload(s, name);
     int state = 0, saddr = 0, eaddr = 0, start = 0, vec;
     FILE *f = fopen(name, "rb");
     if (!f)
@@ -838,6 +854,8 @@ int atari_add_option(emu_options *opt, const char *str)
             opt->flags &= ~atari_opt_xl;
         else if (!strncasecmp("font", p, n))
             opt->flags |= atari_opt_font;
+        else if (!strncasecmp("cioload", p, n))
+            opt->flags |= atari_opt_cioload;
         else
             return 1;
         p = e + (0 != *e);

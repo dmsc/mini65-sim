@@ -24,6 +24,7 @@
 #include "atedit.h"
 #include "ciodev.h"
 #include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 
 // Define callback functions
@@ -657,19 +658,56 @@ static int sim_PRINT(sim65 s, struct sim65_reg *regs, unsigned addr, int data)
     }
 }
 
+static FILE *caset_stream;
+
+int atari_caset_open_host(const char *name)
+{
+    atari_caset_close_host();
+    caset_stream = fopen(name, "rb");
+    return caset_stream ? 0 : 1;
+}
+
+void atari_caset_close_host(void)
+{
+    if (caset_stream)
+    {
+        fclose(caset_stream);
+        caset_stream = 0;
+    }
+}
+
 static int sim_CASET(sim65 s, struct sim65_reg *regs, unsigned addr, int data)
 {
     switch (addr & 7)
     {
         case DEVR_OPEN:
+            if (caset_stream)
+            {
+                rewind(caset_stream);
+                regs->y = 1;
+            }
             return 0;
         case DEVR_CLOSE:
+            regs->y = 1;
             return 0;
         case DEVR_GET:
+            if (caset_stream)
+            {
+                int c = fgetc(caset_stream);
+                if (c == EOF)
+                    regs->y = 136;
+                else
+                {
+                    regs->a = c;
+                    regs->y = 1;
+                }
+            }
             return 0;
         case DEVR_PUT:
             return 0;
         case DEVR_STATUS:
+            if (caset_stream)
+                regs->y = 1;
             return 0;
         case DEVR_SPECIAL:
             return 0;
