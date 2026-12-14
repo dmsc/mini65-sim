@@ -81,24 +81,60 @@ static void exit_error(const char *text)
     exit(1);
 }
 
-// Resolve a "-B" argument, that can be a numeric address or a label name
-static unsigned get_breakpoint_addr(const sim65 s, const char *arg)
+struct bp_addr
 {
-    char *end;
-    unsigned long addr = strtoul(arg, &end, 0);
-    if (*arg && !*end)
+    unsigned addr;
+    int phys;
+};
+
+// Resolve a "-B" argument: logical address/label, 5-digit physical address,
+// or PP:LLLL shorthand (physical top digits and logical address).
+static struct bp_addr get_breakpoint_addr(const sim65 s, const char *arg)
+{
+    struct bp_addr bp = { 0, 0 };
+    const char *colon = strchr(arg, ':');
+    if (colon)
     {
-        if (addr <= 0xFFFF)
-            return addr;
+        char *e1, *e2;
+        unsigned long pp = strtoul(arg, &e1, 16);
+        unsigned long la = strtoul(colon + 1, &e2, 16);
+        if (e1 == colon && *colon && *e2 == 0 && pp <= 0x23 && la <= 0xFFFF)
+        {
+            bp.addr = (pp << 12) | (la & 0xFFF);
+            bp.phys = 1;
+            return bp;
+        }
     }
     else
     {
-        uint16_t laddr;
-        if (!sim65_get_label_addr(s, arg, &laddr))
-            return laddr;
+        char *end;
+        unsigned long addr = strtoul(arg, &end, 0);
+        if (*arg && !*end)
+        {
+            if (addr <= 0xFFFF)
+            {
+                bp.addr = addr;
+                return bp;
+            }
+            if (addr < SIM65_PHYS_SIZE)
+            {
+                bp.addr = addr;
+                bp.phys = 1;
+                return bp;
+            }
+        }
+        else
+        {
+            uint16_t laddr;
+            if (!sim65_get_label_addr(s, arg, &laddr))
+            {
+                bp.addr = laddr;
+                return bp;
+            }
+        }
     }
     print_error("invalid address or unknown label for '-B'");
-    return 0;
+    return bp;
 }
 
 static void store_prof(const char *fname, sim65 s)
@@ -124,8 +160,10 @@ static void store_prof(const char *fname, sim65 s)
     for (unsigned i = 0; i < pdata.max; i++)
         if (pdata.cycle_count[i])
         {
-            fprintf(f, "%*" PRIu64 " %04X %s", digits, pdata.cycle_count[i], i,
-                    sim65_disassemble(s, buf, i));
+            char abuf[16];
+            sim65_format_phys(s, abuf, i);
+            fprintf(f, "%*" PRIu64 " %-7s %s", digits, pdata.cycle_count[i], abuf,
+                    sim65_disassemble_phys(s, buf, i));
             if (pdata.branch_taken[i])
             {
                 // Calculate number of cycles spent on taken branches:
@@ -136,7 +174,7 @@ static void store_prof(const char *fname, sim65 s)
                     fprintf(f, " (%" PRIu64 " times taken", pdata.branch_taken[i]);
                 fprintf(f, "%s", pdata.extra_cycles[i] ? ", crosses page)" : ")");
             }
-            else if (sim65_ins_is_branch(s, i))
+            else if (sim65_ins_is_branch_phys(s, i))
                 fprintf(f, " (never taken)");
             else if (pdata.extra_cycles[i])
                 fprintf(f, " (%" PRIu64 " times crossed pages)", pdata.extra_cycles[i]);
@@ -274,8 +312,13 @@ int main(int argc, char **argv)
 
     // Add the breakpoints, now that all label files are loaded
     for (int i = 0; i < nbp; i++)
-        if (sim65_add_dump_breakpoint(s, get_breakpoint_addr(s, bp_args[i])))
+    {
+        struct bp_addr bp = get_breakpoint_addr(s, bp_args[i]);
+        int e             = bp.phys ? sim65_add_dump_breakpoint_phys(s, bp.addr)
+                                    : sim65_add_dump_breakpoint(s, bp.addr);
+        if (e)
             exit_error("out of memory");
+    }
 
     const char *fname = 0;
     if (optind + 1 < argc && (opts.flags & atari_opt_no_dos))
@@ -347,11 +390,18 @@ int main(int argc, char **argv)
     }
     // start
     if (e == sim65_err_cycle_limit)
-        sim65_eprintf(s, "stopped at address $%04x.", sim65_error_addr(s));
+    {
+        char abuf[16];
+        sim65_eprintf(s, "stopped at address %s.",
+                      sim65_format_addr(s, abuf, sim65_error_addr(s)));
+    }
     else if (e)
+    {
         // Prints error message
-        sim65_eprintf(s, "%s at address $%04x.",
-                      sim65_error_str(s, e), sim65_error_addr(s));
+        char abuf[16];
+        sim65_eprintf(s, "%s at address %s.", sim65_error_str(s, e),
+                      sim65_format_addr(s, abuf, sim65_error_addr(s)));
+    }
     sim65_dprintf(s, "Total cycles: %ld", sim65_get_cycles(s));
 
     if (profdata)

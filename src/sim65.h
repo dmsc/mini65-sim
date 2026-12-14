@@ -114,6 +114,12 @@ unsigned sim65_phys_addr(const sim65 s, uint16_t addr);
 /// Converts a physical address back to its canonical logical address.
 /// Returns 0 on success, -1 if the physical address is not mapped.
 int sim65_phys_to_logical(const sim65 s, unsigned paddr, uint16_t *addr);
+/// Formats a logical address as "PP:LLLL" (or "LLLL" for I/O pages).
+/// Buffer must be at least 8 bytes.
+char *sim65_format_addr(const sim65 s, char *buf, uint16_t addr);
+/// Formats a physical address as "PP:LLLL" or "PPPPP" if unmapped.
+/// Buffer must be at least 12 bytes.
+char *sim65_format_phys(const sim65 s, char *buf, unsigned paddr);
 /// Adds an uninitialized physical RAM region.
 void sim65_add_phys_ram(sim65 s, unsigned addr, unsigned len);
 /// Adds an uninitialized RAM region.
@@ -184,6 +190,8 @@ void sim65_add_callback_range(sim65 s, unsigned addr, unsigned len,
 /// the first number that does not overwrite an existing file.
 /// @returns 0 on success, non-zero if the address is invalid or out of memory.
 int sim65_add_dump_breakpoint(sim65 s, unsigned addr);
+/// Same as sim65_add_dump_breakpoint(), matching a physical address.
+int sim65_add_dump_breakpoint_phys(sim65 s, unsigned paddr);
 
 /// Sets or clear a flag in the simulation flag register
 void sim65_set_flags(sim65 s, uint8_t flag, uint8_t val);
@@ -254,7 +262,10 @@ int sim65_get_label_addr(const sim65 s, const char *name, uint16_t *addr);
 /// Disassembles the givenn address to the buffer, length should be > 128.
 /// @returns the same buffer passed.
 char *sim65_disassemble(const sim65 s, char *buf, uint16_t addr);
-
-/// Checks if the instruction at address is a branch.
+/// Disassembles the instruction at a physical address.
+char *sim65_disassemble_phys(const sim65 s, char *buf, unsigned paddr);
+/// Checks if the instruction at logical address is a branch.
 /// @returns 1 if at address there is a branch, 0 otherwise.
 int sim65_ins_is_branch(const sim65 s, uint16_t addr);
+/// Checks if the instruction at physical address is a branch.
+int sim65_ins_is_branch_phys(const sim65 s, unsigned paddr);

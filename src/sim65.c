@@ -84,7 +84,8 @@ struct sim65s
     } prof;
     unsigned wmem; // Used by the profiler to detect write to memory
     char *labels;
-    uint8_t *bp_dump; // Bit table of addresses that dump memory on execution
+    uint8_t *bp_dump;      // Bit table of logical addresses that dump memory
+    uint8_t *bp_dump_phys; // Bit table of physical addresses that dump memory
 };
 
 // Check if we should exit given this error, or simply log it
@@ -116,8 +117,9 @@ static int get_error_exit(sim65 s)
     }
     if (!e)
     {
-        sim65_dprintf(s, "%s at address %04x", sim65_error_str(s, s->error),
-                      s->err_addr);
+        char abuf[16];
+        sim65_format_addr(s, abuf, s->err_addr);
+        sim65_dprintf(s, "%s at address %s", sim65_error_str(s, s->error), abuf);
         s->error = sim65_err_none;
         return 0;
     }
@@ -183,6 +185,26 @@ void sim65_map_range(sim65 s, unsigned laddr, unsigned paddr, unsigned len)
     }
 }
 
+char *sim65_format_addr(const sim65 s, char *buf, uint16_t addr)
+{
+    unsigned p = map_addr(s, addr);
+    if (p < MAXRAM)
+        sprintf(buf, "%02X:%04X", p >> 12, addr);
+    else
+        sprintf(buf, "%04X", addr);
+    return buf;
+}
+
+char *sim65_format_phys(const sim65 s, char *buf, unsigned paddr)
+{
+    uint16_t laddr;
+    if (paddr < MAXRAM && !sim65_phys_to_logical(s, paddr, &laddr))
+        sprintf(buf, "%02X:%04X", paddr >> 12, laddr);
+    else
+        sprintf(buf, "%05X", paddr);
+    return buf;
+}
+
 static void set_flags(sim65 s, uint8_t mask, uint8_t val)
 {
     s->r.p = (s->r.p & ~mask) | val;
@@ -193,9 +215,11 @@ static uint8_t get_flags(sim65 s, uint8_t mask)
 {
     if (0 != (s->p_valid & mask))
     {
+        char abuf[16];
         set_error(s, sim65_err_exec_uninit, s->r.pc);
-        sim65_dprintf(s, "using uninitialized flags ($%02X) at PC=$%4X",
-                      s->p_valid & mask, s->r.pc);
+        sim65_format_addr(s, abuf, s->r.pc);
+        sim65_dprintf(s, "using uninitialized flags ($%02X) at PC=%s",
+                      s->p_valid & mask, abuf);
     }
     return s->r.p & mask;
 }
@@ -234,6 +258,7 @@ void sim65_free(sim65 s)
 {
     free(s->labels);
     free(s->bp_dump);
+    free(s->bp_dump_phys);
     free(s);
 }
 
@@ -251,7 +276,21 @@ int sim65_add_dump_breakpoint(sim65 s, unsigned addr)
     return 0;
 }
 
-static void dump_memory(sim65 s, unsigned addr)
+int sim65_add_dump_breakpoint_phys(sim65 s, unsigned paddr)
+{
+    if (paddr >= MAXRAM)
+        return -1;
+    if (!s->bp_dump_phys)
+    {
+        s->bp_dump_phys = calloc(MAXRAM / 8, 1);
+        if (!s->bp_dump_phys)
+            return -1;
+    }
+    s->bp_dump_phys[paddr >> 3] |= 1 << (paddr & 7);
+    return 0;
+}
+
+static void dump_memory(sim65 s, unsigned phys)
 {
     char fname[64];
     unsigned num;
@@ -261,7 +300,7 @@ static void dump_memory(sim65 s, unsigned addr)
     // an existing file is never overwritten.
     for (num = 0;; num++)
     {
-        snprintf(fname, sizeof(fname), "atarisim-%04X.%u.dump", addr, num);
+        snprintf(fname, sizeof(fname), "atarisim-%05X.%u.dump", phys, num);
         int fd = open(fname, O_WRONLY | O_CREAT | O_EXCL, 0644);
         if (fd >= 0)
         {
@@ -284,7 +323,7 @@ static void dump_memory(sim65 s, unsigned addr)
         sim65_eprintf(s, "can't create dump file '%s': %s", fname, strerror(errno));
         return;
     }
-    if (fwrite(s->mem, 1, 0x10000, f) != 0x10000)
+    if (fwrite(s->mem, 1, MAXRAM, f) != MAXRAM)
         sim65_eprintf(s, "error writing dump file '%s': %s", fname, strerror(errno));
     else
         sim65_dprintf(s, "Memory dumped to '%s'", fname);
@@ -293,12 +332,21 @@ static void dump_memory(sim65 s, unsigned addr)
 
 static void check_dump_breakpoint(sim65 s, unsigned addr)
 {
+    int hit = 0;
     if (unlikely(s->bp_dump && (s->bp_dump[addr >> 3] & (1 << (addr & 7)))))
     {
         // Remove the breakpoint, memory is dumped only the first time
         s->bp_dump[addr >> 3] &= ~(1 << (addr & 7));
-        dump_memory(s, addr);
+        hit = 1;
     }
+    unsigned phys = map_addr(s, addr);
+    if (unlikely(s->bp_dump_phys && phys < MAXRAM && (s->bp_dump_phys[phys >> 3] & (1 << (phys & 7)))))
+    {
+        s->bp_dump_phys[phys >> 3] &= ~(1 << (phys & 7));
+        hit = 1;
+    }
+    if (unlikely(hit))
+        dump_memory(s, phys);
 }
 
 void sim65_add_phys_ram(sim65 s, unsigned addr, unsigned len)
@@ -1306,10 +1354,9 @@ static char *hex8(char *c, uint32_t x)
     return c + 8;
 }
 
-static void print_mem(char *buf, sim65 s, unsigned addr)
+static void print_mem_phys(char *buf, sim65 s, unsigned addr)
 {
-    addr &= 0xFFFF;
-    if (!(s->mems[addr] & ms_invalid))
+    if (addr < MAXMEM && !(s->mems[addr] & ms_invalid))
     {
         if (!(s->mems[addr] & ms_rom))
         {
@@ -1326,17 +1373,27 @@ static void print_mem(char *buf, sim65 s, unsigned addr)
             buf[4] = 0;
         }
     }
-    else if (s->mems[addr] & ms_undef)
+    else if (addr < MAXMEM && (s->mems[addr] & ms_undef))
         memcpy(buf, "[UU]", 4);
     else
         memcpy(buf, "[NN]", 4);
 }
 
-static void print_mem_count(char *buf, sim65 s, unsigned addr, unsigned len)
+static void print_mem(char *buf, sim65 s, unsigned laddr)
+{
+    print_mem_phys(buf, s, map_addr(s, laddr));
+}
+
+static void print_mem_count(char *buf, sim65 s, unsigned addr, unsigned len, int from_phys)
 {
     unsigned i;
     for (i = 0; i < len; i++)
-        print_mem(buf + i * 4, s, addr + i);
+    {
+        if (from_phys)
+            print_mem_phys(buf + i * 4, s, addr + i);
+        else
+            print_mem(buf + i * 4, s, addr + i);
+    }
 }
 
 static char *print_lbl_max(char *buf, char *lbl, int max)
@@ -1508,14 +1565,25 @@ static char *print_ind_label(sim65 s, char *buf, uint16_t addr, char idx, int hi
     PNAM(name);          \
     PSTR("A")
 
-static void print_curr_ins(const sim65 s, uint16_t pc, char *buf, int hint)
+static void print_curr_ins(const sim65 s, uint16_t pc, unsigned phys, char *buf, int hint, int from_phys)
 {
     unsigned ins = 0, data = 0, c = 0;
-    ins = s->mem[pc & 0xFFFF];
-    if (ilen[ins] == 2)
-        data = s->mem[(1 + pc) & 0xFFFF];
-    else if (ilen[ins] == 3)
-        data = s->mem[(1 + pc) & 0xFFFF] + (s->mem[(2 + pc) & 0xFFFF] << 8);
+    if (from_phys)
+    {
+        ins = phys < MAXMEM ? s->mem[phys] : 0;
+        if (ilen[ins] == 2)
+            data = phys + 1 < MAXMEM ? s->mem[phys + 1] : 0;
+        else if (ilen[ins] == 3)
+            data = (phys + 1 < MAXMEM ? s->mem[phys + 1] : 0) + (phys + 2 < MAXMEM ? s->mem[phys + 2] << 8 : 0);
+    }
+    else
+    {
+        ins = s->mem[map_addr(s, pc)];
+        if (ilen[ins] == 2)
+            data = s->mem[map_addr(s, 1 + pc)];
+        else if (ilen[ins] == 3)
+            data = s->mem[map_addr(s, 1 + pc)] + (s->mem[map_addr(s, 2 + pc)] << 8);
+    }
 
     if (s->labels)
     {
@@ -1539,7 +1607,7 @@ static void print_curr_ins(const sim65 s, uint16_t pc, char *buf, int hint)
     memset(buf, ' ', ln + 9);
     buf[ln] = ';';
     c       = ilen[ins];
-    print_mem_count(buf + ln + 2, s, pc, c);
+    print_mem_count(buf + ln + 2, s, from_phys ? phys : pc, c, from_phys);
     buf[ln + 2 + c * 4] = 0;
 
     switch (ins)
@@ -1819,22 +1887,54 @@ void sim65_print_reg(const sim65 s, FILE *f)
     PSTR(" S=");
     PHX2(s->r.s);
     PSTR(" PC=");
-    PHX4(s->r.pc);
+    char abuf[16];
+    sim65_format_addr(s, abuf, s->r.pc);
+    buf    = strcpy(buf, abuf) + strlen(abuf);
     *buf++ = ' ';
-    print_curr_ins(s, s->r.pc, buf, 1);
+    print_curr_ins(s, s->r.pc, map_addr(s, s->r.pc), buf, 1, 0);
     fputs(buffer, f);
     putc('\n', f);
 }
 
 char *sim65_disassemble(const sim65 s, char *buf, uint16_t addr)
 {
-    print_curr_ins(s, addr, buf, 0);
+    print_curr_ins(s, addr, map_addr(s, addr), buf, 0, 0);
+    return buf;
+}
+
+char *sim65_disassemble_phys(const sim65 s, char *buf, unsigned paddr)
+{
+    uint16_t laddr;
+    if (sim65_phys_to_logical(s, paddr, &laddr))
+        laddr = paddr & 0xFFFF;
+    print_curr_ins(s, laddr, paddr, buf, 0, 1);
     return buf;
 }
 
 int sim65_ins_is_branch(const sim65 s, uint16_t addr)
 {
-    unsigned ins = s->mem[addr & 0xFFFF];
+    unsigned ins = s->mem[map_addr(s, addr)];
+    switch (ins)
+    {
+        case 0x10:
+        case 0x30:
+        case 0x50:
+        case 0x70:
+        case 0x90:
+        case 0xB0:
+        case 0xD0:
+        case 0xF0:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+int sim65_ins_is_branch_phys(const sim65 s, unsigned paddr)
+{
+    if (paddr >= MAXMEM)
+        return 0;
+    unsigned ins = s->mem[paddr];
     switch (ins)
     {
         case 0x10:
@@ -1996,13 +2096,13 @@ int sim65_save_profile_data(const sim65 s, const char *fname)
 {
     FILE *f      = fopen(fname, "wb");
     int e        = 0;
-    uint16_t ver = 0x100;
+    uint16_t ver = 0x200;
     if (!f)
     {
         sim65_eprintf(s, "can't save profile data", strerror(errno));
         return 1;
     }
-    e = fprintf(f, "SIM65:PROF:2\n") < 0;
+    e = fprintf(f, "SIM65:PROF:3\n") < 0;
     e |= fwrite(&ver, sizeof(ver), 1, f) < 1;
     e |= fwrite(&s->prof.cycles[0], sizeof(s->prof.cycles[0]), MAXRAM, f) < MAXRAM;
     e |= fwrite(&s->prof.branch[0], sizeof(s->prof.branch[0]), MAXRAM, f) < MAXRAM;
@@ -2040,13 +2140,13 @@ int sim65_load_profile_data(sim65 s, const char *fname)
         return 1;
     }
     char buf[32];
-    if (!fgets(buf, 16, f) || strcmp(buf, "SIM65:PROF:2\n"))
+    if (!fgets(buf, 16, f) || strcmp(buf, "SIM65:PROF:3\n"))
     {
         fclose(f);
         sim65_eprintf(s, "not a profile data file");
         return 1;
     }
-    if (fread(&ver, sizeof(ver), 1, f) < 1 || ver != 0x100)
+    if (fread(&ver, sizeof(ver), 1, f) < 1 || ver != 0x200)
     {
         fclose(f);
         sim65_eprintf(s, "invalid profile data file version %04x", ver);
