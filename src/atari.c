@@ -16,6 +16,7 @@
  * with this program.  If not, see <http://www.gnu.org/licenses/>
  */
 #include "atari.h"
+#include "atari_font.h"
 #include "atari_mem.h"
 #include "atcio.h"
 #include "atsio.h"
@@ -643,6 +644,8 @@ void atari_init(sim65 s, emu_options *opts)
     atari_hardware_init(s);
     // Add ROM handlers
     atari_bios_init(s);
+    if (atari_flags & atari_opt_font)
+        sim65_add_data_rom(s, 0xE000, atari_font, sizeof(atari_font));
     atari_sio_init(s);
     atari_cio_init(s, 0 == (atari_flags & atari_opt_no_dos));
     // Load labels
@@ -833,6 +836,8 @@ int atari_add_option(emu_options *opt, const char *str)
             opt->flags |= atari_opt_xl;
         else if (!strncasecmp("800", p, n))
             opt->flags &= ~atari_opt_xl;
+        else if (!strncasecmp("font", p, n))
+            opt->flags |= atari_opt_font;
         else
             return 1;
         p = e + (0 != *e);

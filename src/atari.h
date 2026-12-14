@@ -60,7 +60,9 @@ enum atari_opts_flags
     // Flag for using the simple E: stream mode (no editor emulation)
     atari_opt_no_editor = 16,
     // Flag for XL/XE memory map and banking
-    atari_opt_xl = 32
+    atari_opt_xl = 32,
+    // Flag for including the Atari character font at $E000-$E3FF
+    atari_opt_font = 64
 };
 
 typedef struct

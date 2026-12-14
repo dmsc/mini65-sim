@@ -31,7 +31,7 @@
 #define KEYBDV (0xE420)
 #define PRINTV (0xE430)
 #define CASETV (0xE440)
-#define DISKDV (0xE3F0) // Emulated DOS, does not exists in real hardware!
+#define DISKDV (0xE580) // Emulated DOS, does not exists in real hardware!
 
 #define EDITOR_OFFSET (6) // NOTE: Editor must be entry at offset "6"
 
