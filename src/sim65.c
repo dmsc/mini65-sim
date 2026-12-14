@@ -27,8 +27,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#define MAXRAM SIM65_PHYS_SIZE
-#define MAXMEM (SIM65_IO_BASE + 0x800)
+#define MAXRAM SIM65_MAX_RAM
 
 // Memory status codes
 #define ms_undef    1
@@ -63,11 +62,11 @@ struct sim65s
     int in_call;
     uint16_t page_map[256];
     uint16_t page_logical[MAXRAM / 256];
-    uint8_t mem[MAXMEM];
-    uint8_t mems[MAXMEM];
-    sim65_callback cb_read[MAXMEM];
-    sim65_callback cb_write[MAXMEM];
-    sim65_callback cb_exec[MAXMEM];
+    uint8_t mem[MAXRAM];
+    uint8_t mems[MAXRAM];
+    sim65_callback cb_read[MAXRAM];
+    sim65_callback cb_write[MAXRAM];
+    sim65_callback cb_exec[MAXRAM];
     struct
     {
         uint64_t cycles[MAXRAM]; // Total number of cycles executing this instruction
@@ -174,11 +173,10 @@ void sim65_map_range(sim65 s, unsigned laddr, unsigned paddr, unsigned len)
     {
         unsigned lpage = (laddr & 0xFFFF) >> 8;
         unsigned ppage = paddr >> 8;
-        if (ppage >= MAXMEM / 256)
+        if (ppage >= MAXRAM / 256)
             return;
-        s->page_map[lpage] = ppage;
-        if (ppage < MAXRAM / 256)
-            s->page_logical[ppage] = lpage;
+        s->page_map[lpage]     = ppage;
+        s->page_logical[ppage] = lpage;
         laddr += 0x100;
         paddr += 0x100;
         len -= 0x100;
@@ -244,13 +242,13 @@ sim65 sim65_new()
     s->r.s        = 0xFF;
     s->p_valid    = 0xFF;
     set_flags(s, 0xFF, 0x34);
-    memset(s->mems, ms_undef | ms_invalid, MAXMEM * sizeof(s->mems[0]));
+    memset(s->mems, ms_undef | ms_invalid, MAXRAM * sizeof(s->mems[0]));
     for (unsigned i = 0; i < 256; i++)
         s->page_map[i] = i;
     for (unsigned i = 0; i < MAXRAM / 256; i++)
-        s->page_logical[i] = i;
-    for (unsigned i = MAXRAM / 256; i < MAXMEM / 256; i++)
         s->page_logical[i] = 0xFFFF;
+    for (unsigned i = 0; i < 256; i++)
+        s->page_logical[i] = i;
     return s;
 }
 
@@ -365,7 +363,7 @@ void sim65_add_ram(sim65 s, unsigned addr, unsigned len)
     for (unsigned i = 0; i < len; i++)
     {
         unsigned paddr = map_addr(s, addr + i);
-        if (paddr < MAXMEM)
+        if (paddr < MAXRAM)
             s->mems[paddr] &= ~ms_undef;
     }
 }
@@ -375,7 +373,7 @@ void sim65_add_zeroed_ram(sim65 s, unsigned addr, unsigned len)
     for (unsigned i = 0; i < len; i++)
     {
         unsigned paddr = map_addr(s, addr + i);
-        if (paddr < MAXMEM)
+        if (paddr < MAXRAM)
         {
             s->mems[paddr] &= ~(ms_undef | ms_rom | ms_invalid);
             s->mem[paddr] = 0;
@@ -388,7 +386,7 @@ void sim65_add_data_ram(sim65 s, unsigned addr, const unsigned char *data, unsig
     for (unsigned i = 0; i < len; i++)
     {
         unsigned paddr = map_addr(s, addr + i);
-        if (paddr < MAXMEM)
+        if (paddr < MAXRAM)
         {
             s->mems[paddr] &= ~(ms_undef | ms_rom | ms_invalid);
             s->mem[paddr] = data[i];
@@ -401,7 +399,7 @@ void sim65_add_data_rom(sim65 s, unsigned addr, const unsigned char *data, unsig
     for (unsigned i = 0; i < len; i++)
     {
         unsigned paddr = map_addr(s, addr + i);
-        if (paddr < MAXMEM)
+        if (paddr < MAXRAM)
         {
             s->mems[paddr] &= ~(ms_undef | ms_invalid);
             s->mems[paddr] |= ms_rom;
@@ -413,7 +411,7 @@ void sim65_add_data_rom(sim65 s, unsigned addr, const unsigned char *data, unsig
 void sim65_add_callback(sim65 s, unsigned addr, sim65_callback cb, enum sim65_cb_type type)
 {
     unsigned paddr = map_addr(s, addr);
-    if (paddr >= MAXMEM)
+    if (paddr >= MAXRAM)
         return;
     s->mems[paddr] |= ms_callback;
     switch (type)
@@ -430,7 +428,7 @@ void sim65_add_callback(sim65 s, unsigned addr, sim65_callback cb, enum sim65_cb
             if (addr < 0xFFFF)
             {
                 unsigned pnext = map_addr(s, addr + 1);
-                if (pnext < MAXMEM)
+                if (pnext < MAXRAM)
                     s->mems[pnext] &= ~(ms_undef | ms_invalid);
             }
             break;
@@ -447,7 +445,7 @@ void sim65_add_callback_range(sim65 s, unsigned addr, unsigned len, sim65_callba
 unsigned sim65_get_byte(sim65 s, unsigned addr)
 {
     unsigned paddr = map_addr(s, addr);
-    if (paddr >= MAXMEM)
+    if (paddr >= MAXRAM)
         return 0x100;
     if (s->mems[paddr] & ms_invalid)
         return 0x100;
@@ -1356,7 +1354,7 @@ static char *hex8(char *c, uint32_t x)
 
 static void print_mem_phys(char *buf, sim65 s, unsigned addr)
 {
-    if (addr < MAXMEM && !(s->mems[addr] & ms_invalid))
+    if (addr < MAXRAM && !(s->mems[addr] & ms_invalid))
     {
         if (!(s->mems[addr] & ms_rom))
         {
@@ -1373,7 +1371,7 @@ static void print_mem_phys(char *buf, sim65 s, unsigned addr)
             buf[4] = 0;
         }
     }
-    else if (addr < MAXMEM && (s->mems[addr] & ms_undef))
+    else if (addr < MAXRAM && (s->mems[addr] & ms_undef))
         memcpy(buf, "[UU]", 4);
     else
         memcpy(buf, "[NN]", 4);
@@ -1570,11 +1568,11 @@ static void print_curr_ins(const sim65 s, uint16_t pc, unsigned phys, char *buf,
     unsigned ins = 0, data = 0, c = 0;
     if (from_phys)
     {
-        ins = phys < MAXMEM ? s->mem[phys] : 0;
+        ins = phys < MAXRAM ? s->mem[phys] : 0;
         if (ilen[ins] == 2)
-            data = phys + 1 < MAXMEM ? s->mem[phys + 1] : 0;
+            data = phys + 1 < MAXRAM ? s->mem[phys + 1] : 0;
         else if (ilen[ins] == 3)
-            data = (phys + 1 < MAXMEM ? s->mem[phys + 1] : 0) + (phys + 2 < MAXMEM ? s->mem[phys + 2] << 8 : 0);
+            data = (phys + 1 < MAXRAM ? s->mem[phys + 1] : 0) + (phys + 2 < MAXRAM ? s->mem[phys + 2] << 8 : 0);
     }
     else
     {
@@ -1932,7 +1930,7 @@ int sim65_ins_is_branch(const sim65 s, uint16_t addr)
 
 int sim65_ins_is_branch_phys(const sim65 s, unsigned paddr)
 {
-    if (paddr >= MAXMEM)
+    if (paddr >= MAXRAM)
         return 0;
     unsigned ins = s->mem[paddr];
     switch (ins)
@@ -2096,13 +2094,13 @@ int sim65_save_profile_data(const sim65 s, const char *fname)
 {
     FILE *f      = fopen(fname, "wb");
     int e        = 0;
-    uint16_t ver = 0x200;
+    uint16_t ver = 0x400;
     if (!f)
     {
         sim65_eprintf(s, "can't save profile data", strerror(errno));
         return 1;
     }
-    e = fprintf(f, "SIM65:PROF:3\n") < 0;
+    e = fprintf(f, "SIM65:PROF:4\n") < 0;
     e |= fwrite(&ver, sizeof(ver), 1, f) < 1;
     e |= fwrite(&s->prof.cycles[0], sizeof(s->prof.cycles[0]), MAXRAM, f) < MAXRAM;
     e |= fwrite(&s->prof.branch[0], sizeof(s->prof.branch[0]), MAXRAM, f) < MAXRAM;
@@ -2140,13 +2138,13 @@ int sim65_load_profile_data(sim65 s, const char *fname)
         return 1;
     }
     char buf[32];
-    if (!fgets(buf, 16, f) || strcmp(buf, "SIM65:PROF:3\n"))
+    if (!fgets(buf, 16, f) || strcmp(buf, "SIM65:PROF:4\n"))
     {
         fclose(f);
         sim65_eprintf(s, "not a profile data file");
         return 1;
     }
-    if (fread(&ver, sizeof(ver), 1, f) < 1 || ver != 0x200)
+    if (fread(&ver, sizeof(ver), 1, f) < 1 || ver != 0x400)
     {
         fclose(f);
         sim65_eprintf(s, "invalid profile data file version %04x", ver);

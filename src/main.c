@@ -36,7 +36,7 @@ static void print_help(void)
                     " -d: Print debug messages to standard error\n"
                     " -b: Use binary for standard input and output, the default is to\n"
                     "     translate ATASCII to ASCII and vice-versa\n"
-                    " -B <addr>: Dump the full 144K physical memory to\n"
+                    " -B <addr>: Dump the full physical memory to\n"
                     "            'atarisim-<addr>.<n>.dump' the first time execution\n"
                     "            reaches the given address.  <addr> can be a logical\n"
                     "            address, a label, a 5-digit physical address or\n"
@@ -121,7 +121,7 @@ static struct bp_addr get_breakpoint_addr(const sim65 s, const char *arg)
                 bp.addr = addr;
                 return bp;
             }
-            if (addr < SIM65_PHYS_SIZE)
+            if (addr < SIM65_MAX_RAM)
             {
                 bp.addr = addr;
                 bp.phys = 1;

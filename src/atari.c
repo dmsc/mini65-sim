@@ -66,7 +66,7 @@ static void atari_apply_map(sim65 s)
     else
         sim65_map_range(s, 0x4000, 0x04000, 0x4000);
     // Hardware I/O window
-    sim65_map_range(s, 0xD000, SIM65_IO_BASE, 0x800);
+    sim65_map_range(s, 0xD000, ATARI_IO_BASE, 0x800);
     // ROM / RAM under ROM
     if (atari_xl_mode)
     {

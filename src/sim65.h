@@ -97,10 +97,8 @@ struct sim65_profile
     } total;
 };
 
-/// Physical memory size, including 64K extended RAM and 16K ROM.
-#define SIM65_PHYS_SIZE 0x24000
-/// First page of the virtual I/O window (logical D000-D7FF).
-#define SIM65_IO_BASE 0x24000
+/// Maximum physical memory size supported by the simulator (power of two).
+#define SIM65_MAX_RAM 0x40000
 
 /// Creates new simulator state, with no address regions defined.
 sim65 sim65_new();
@@ -114,7 +112,7 @@ unsigned sim65_phys_addr(const sim65 s, uint16_t addr);
 /// Converts a physical address back to its canonical logical address.
 /// Returns 0 on success, -1 if the physical address is not mapped.
 int sim65_phys_to_logical(const sim65 s, unsigned paddr, uint16_t *addr);
-/// Formats a logical address as "PP:LLLL" (or "LLLL" for I/O pages).
+/// Formats a logical address as "PP:LLLL" (or "LLLL" if unmapped).
 /// Buffer must be at least 8 bytes.
 char *sim65_format_addr(const sim65 s, char *buf, uint16_t addr);
 /// Formats a physical address as "PP:LLLL" or "PPPPP" if unmapped.

@@ -21,5 +21,8 @@
 
 typedef struct sim65s *sim65;
 
+// Physical memory area reserved for the emulated hardware I/O window
+#define ATARI_IO_BASE 0x24000
+
 void atari_hardware_init(sim65 s);
 int64_t atari_hw_framenum(sim65 s);
