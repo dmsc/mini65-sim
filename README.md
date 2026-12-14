@@ -17,6 +17,8 @@ Currently, the emulated calls are:
 - RTCLOK is emulated using real time.
 - A standard memory map with usable RAM up to 0xBFFF is provided.
 - SIO disk device, including booting from an ATR disk image.
+- Atari cartridge images in CART format (types 1, 2, 12, 13 and 15),
+  including cartridge INIT/boot vectors and `$D500-$D5FF` bank switching.
 
 The only hardware registers emulated are POKEY `RANDOM`, GTIA `CONSOL`
 and PIA `PORTB` memory banking.
@@ -26,7 +28,7 @@ The simulator supports tracing to standard error with optional labels.
 Memory map and options
 ----------------------
 
-Physical memory is 144K:
+Physical memory uses the `SIM65_MAX_RAM` 256K address space:
 
 - `$00000-$0FFFF`: 64K main system RAM (including RAM under the OS ROM)
 - `$10000-$1FFFF`: 64K extended RAM (four 16K banks)
@@ -35,6 +37,19 @@ Physical memory is 144K:
   - `$21000-$23FFF` maps logical `$D000-$FFFF`
   - `$20000-$20FFF` maps logical `$C000-$CFFF` in XL mode
   - unused ROM bytes remain undefined
+
+- `$24000-$247FF`: virtual hardware I/O window pages
+- `$30000-$3FFFF`: 64K cartridge ROM region
+
+CART images of types 1 (8K at `$A000-$BFFF`), 2 (16K at `$8000-$BFFF`),
+12 (32K XEGS, 4 x 8K banks), 13 (64K XEGS, 8 x 8K banks) and 15 (OSS one
+chip, 4 x 4K banks) are supported with `-C <file>`.  When no executable or
+disk image is given, the cartridge INIT vector at `$BFFE/$BFFF` is called
+and then the boot vector at `$BFFA/$BFFB` is started if requested by the
+flags at `$BFFD`.  Accesses to `$D500-$D5FF` select banks as defined by
+each cartridge type; type 15 can also disable the cartridge to expose
+computer RAM.  The OS screen, `MEMTOP` and `RAMTOP` are moved below the
+cartridge address range so screen memory does not overlap the cartridge.
 
 XL/XE mode is the default (`-o 800` selects the Atari 800 map with
 `$C000-$CFFF` RAM and 12K ROM at `$D000-$FFFF`).  In XL mode PORTB at
