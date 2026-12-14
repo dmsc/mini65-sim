@@ -27,7 +27,10 @@
 #include <string.h>
 #include <unistd.h>
 
-#define MAXRAM (0x20000)
+#define MAXRAM SIM65_PHYS_SIZE
+// 8 virtual pages for the hardware I/O window at D000-D7FF
+#define IO_BASE 0x24000
+#define MAXMEM  (IO_BASE + 0x800)
 
 // Memory status codes
 #define ms_undef    1
@@ -59,11 +62,14 @@ struct sim65s
     unsigned do_prof;
     struct sim65_reg r;
     uint8_t p_valid;
-    uint8_t mem[MAXRAM];
-    uint8_t mems[MAXRAM];
-    sim65_callback cb_read[MAXRAM];
-    sim65_callback cb_write[MAXRAM];
-    sim65_callback cb_exec[MAXRAM];
+    int in_call;
+    uint16_t page_map[256];
+    uint16_t page_logical[MAXRAM / 256];
+    uint8_t mem[MAXMEM];
+    uint8_t mems[MAXMEM];
+    sim65_callback cb_read[MAXMEM];
+    sim65_callback cb_write[MAXMEM];
+    sim65_callback cb_exec[MAXMEM];
     struct
     {
         uint64_t cycles[MAXRAM]; // Total number of cycles executing this instruction
@@ -131,6 +137,54 @@ static char *get_label(sim65 s, uint16_t addr)
         return 0;
 }
 
+static inline unsigned map_addr(const sim65 s, unsigned addr)
+{
+    addr &= 0xFFFF;
+    return ((unsigned)s->page_map[addr >> 8] << 8) | (addr & 0xFF);
+}
+
+static inline unsigned prof_addr(const sim65 s, unsigned addr)
+{
+    unsigned p = map_addr(s, addr);
+    return p < MAXRAM ? p : 0;
+}
+
+unsigned sim65_phys_addr(const sim65 s, uint16_t addr)
+{
+    return map_addr(s, addr);
+}
+
+int sim65_phys_to_logical(const sim65 s, unsigned paddr, uint16_t *addr)
+{
+    if (paddr >= MAXRAM)
+        return -1;
+    unsigned page = s->page_logical[paddr >> 8];
+    if (page == 0xFFFF)
+        return -1;
+    if (addr)
+        *addr = (page << 8) | (paddr & 0xFF);
+    return 0;
+}
+
+void sim65_map_range(sim65 s, unsigned laddr, unsigned paddr, unsigned len)
+{
+    if ((laddr & 0xFF) || (paddr & 0xFF) || (len & 0xFF))
+        return;
+    while (len)
+    {
+        unsigned lpage = (laddr & 0xFFFF) >> 8;
+        unsigned ppage = paddr >> 8;
+        if (ppage >= MAXMEM / 256)
+            return;
+        s->page_map[lpage] = ppage;
+        if (ppage < MAXRAM / 256)
+            s->page_logical[ppage] = lpage;
+        laddr += 0x100;
+        paddr += 0x100;
+        len -= 0x100;
+    }
+}
+
 static void set_flags(sim65 s, uint8_t mask, uint8_t val)
 {
     s->r.p = (s->r.p & ~mask) | val;
@@ -168,7 +222,13 @@ sim65 sim65_new()
     s->r.s        = 0xFF;
     s->p_valid    = 0xFF;
     set_flags(s, 0xFF, 0x34);
-    memset(s->mems, ms_undef | ms_invalid, MAXRAM * sizeof(s->mems[0]));
+    memset(s->mems, ms_undef | ms_invalid, MAXMEM * sizeof(s->mems[0]));
+    for (unsigned i = 0; i < 256; i++)
+        s->page_map[i] = i;
+    for (unsigned i = 0; i < MAXRAM / 256; i++)
+        s->page_logical[i] = i;
+    for (unsigned i = MAXRAM / 256; i < MAXMEM / 256; i++)
+        s->page_logical[i] = 0xFFFF;
     return s;
 }
 
@@ -243,7 +303,7 @@ static void check_dump_breakpoint(sim65 s, unsigned addr)
     }
 }
 
-void sim65_add_ram(sim65 s, unsigned addr, unsigned len)
+void sim65_add_phys_ram(sim65 s, unsigned addr, unsigned len)
 {
     unsigned end = addr + len;
     if (addr >= MAXRAM)
@@ -254,67 +314,79 @@ void sim65_add_ram(sim65 s, unsigned addr, unsigned len)
         s->mems[addr] &= ~ms_undef;
 }
 
+void sim65_add_ram(sim65 s, unsigned addr, unsigned len)
+{
+    for (unsigned i = 0; i < len; i++)
+    {
+        unsigned paddr = map_addr(s, addr + i);
+        if (paddr < MAXMEM)
+            s->mems[paddr] &= ~ms_undef;
+    }
+}
+
 void sim65_add_zeroed_ram(sim65 s, unsigned addr, unsigned len)
 {
-    unsigned end = addr + len;
-    if (addr >= MAXRAM)
-        return;
-    if (end >= MAXRAM)
-        end = MAXRAM;
-    for (; addr < end; addr++)
+    for (unsigned i = 0; i < len; i++)
     {
-        s->mems[addr] &= ~(ms_undef | ms_rom | ms_invalid);
-        s->mem[addr] = 0;
+        unsigned paddr = map_addr(s, addr + i);
+        if (paddr < MAXMEM)
+        {
+            s->mems[paddr] &= ~(ms_undef | ms_rom | ms_invalid);
+            s->mem[paddr] = 0;
+        }
     }
 }
 
 void sim65_add_data_ram(sim65 s, unsigned addr, const unsigned char *data, unsigned len)
 {
-    unsigned end = addr + len;
-    if (addr >= MAXRAM)
-        return;
-    if (end >= MAXRAM)
-        end = MAXRAM;
-    for (; addr < end; addr++, data++)
+    for (unsigned i = 0; i < len; i++)
     {
-        s->mems[addr] &= ~(ms_undef | ms_rom | ms_invalid);
-        s->mem[addr] = *data;
+        unsigned paddr = map_addr(s, addr + i);
+        if (paddr < MAXMEM)
+        {
+            s->mems[paddr] &= ~(ms_undef | ms_rom | ms_invalid);
+            s->mem[paddr] = data[i];
+        }
     }
 }
 
 void sim65_add_data_rom(sim65 s, unsigned addr, const unsigned char *data, unsigned len)
 {
-    unsigned end = addr + len;
-    if (addr >= MAXRAM)
-        return;
-    if (end >= MAXRAM)
-        end = MAXRAM;
-    for (; addr < end; addr++, data++)
+    for (unsigned i = 0; i < len; i++)
     {
-        s->mems[addr] &= ~(ms_undef | ms_invalid);
-        s->mems[addr] |= ms_rom;
-        s->mem[addr] = *data;
+        unsigned paddr = map_addr(s, addr + i);
+        if (paddr < MAXMEM)
+        {
+            s->mems[paddr] &= ~(ms_undef | ms_invalid);
+            s->mems[paddr] |= ms_rom;
+            s->mem[paddr] = data[i];
+        }
     }
 }
 
 void sim65_add_callback(sim65 s, unsigned addr, sim65_callback cb, enum sim65_cb_type type)
 {
-    if (addr >= MAXRAM)
+    unsigned paddr = map_addr(s, addr);
+    if (paddr >= MAXMEM)
         return;
-    s->mems[addr] |= ms_callback;
+    s->mems[paddr] |= ms_callback;
     switch (type)
     {
         case sim65_cb_read:
-            s->cb_read[addr] = cb;
+            s->cb_read[paddr] = cb;
             break;
         case sim65_cb_write:
-            s->cb_write[addr] = cb;
+            s->cb_write[paddr] = cb;
             break;
         case sim65_cb_exec:
-            s->cb_exec[addr] = cb;
+            s->cb_exec[paddr] = cb;
             // Allow reading from next location, as CPU always reads two bytes
-            if (addr + 1 < MAXRAM)
-                s->mems[addr + 1] &= ~(ms_undef | ms_invalid);
+            if (addr < 0xFFFF)
+            {
+                unsigned pnext = map_addr(s, addr + 1);
+                if (pnext < MAXMEM)
+                    s->mems[pnext] &= ~(ms_undef | ms_invalid);
+            }
             break;
     }
 }
@@ -322,18 +394,18 @@ void sim65_add_callback(sim65 s, unsigned addr, sim65_callback cb, enum sim65_cb
 void sim65_add_callback_range(sim65 s, unsigned addr, unsigned len, sim65_callback cb,
                               enum sim65_cb_type type)
 {
-    unsigned i;
-    for (i = addr; i < addr + len && i < MAXRAM; i++)
-        sim65_add_callback(s, i, cb, type);
+    for (unsigned i = 0; i < len; i++)
+        sim65_add_callback(s, (addr + i) & 0xFFFF, cb, type);
 }
 
 unsigned sim65_get_byte(sim65 s, unsigned addr)
 {
-    if (addr >= MAXRAM)
+    unsigned paddr = map_addr(s, addr);
+    if (paddr >= MAXMEM)
         return 0x100;
-    if (s->mems[addr] & ms_invalid)
+    if (s->mems[paddr] & ms_invalid)
         return 0x100;
-    return s->mem[addr];
+    return s->mem[paddr];
 }
 
 void set_error(sim65 s, int e, uint16_t addr)
@@ -345,87 +417,91 @@ void set_error(sim65 s, int e, uint16_t addr)
     }
 }
 
-static uint8_t readPc_slow(sim65 s, uint16_t addr)
+static uint8_t readPc_slow(sim65 s, uint16_t addr, unsigned paddr)
 {
-    if (s->mems[addr] & ms_undef)
+    if (s->mems[paddr] & ms_undef)
         set_error(s, sim65_err_exec_undef, addr);
     else
         set_error(s, sim65_err_exec_uninit, addr);
-    return s->mem[addr];
+    return s->mem[paddr];
 }
 
 static inline uint8_t readPc(sim65 s)
 {
-    uint16_t addr = s->r.pc;
+    uint16_t addr  = s->r.pc;
+    unsigned paddr = map_addr(s, addr);
     // Slow read if memory is undefined or invalid:
-    return likely(!(s->mems[addr] & (ms_undef | ms_invalid))) ? s->mem[addr] : readPc_slow(s, addr);
+    return likely(!(s->mems[paddr] & (ms_undef | ms_invalid))) ? s->mem[paddr] : readPc_slow(s, addr, paddr);
 }
 
-static uint8_t readByte_slow(sim65 s, uint16_t addr)
+static uint8_t readByte_slow(sim65 s, uint16_t addr, unsigned paddr)
 {
     // Unusual memory
-    if ((s->mems[addr] & ms_callback) && s->cb_read[addr])
+    if ((s->mems[paddr] & ms_callback) && s->cb_read[paddr])
     {
-        int e = s->cb_read[addr](s, &s->r, addr, sim65_cb_read);
+        int e = s->cb_read[paddr](s, &s->r, addr, sim65_cb_read);
         set_error(s, e, addr);
         s->wmem = 1;
         return e;
     }
     else
     {
-        if (s->mems[addr] & ms_undef)
+        if (s->mems[paddr] & ms_undef)
         {
             s->wmem = 1;
             set_error(s, sim65_err_read_undef, addr);
         }
-        else if (s->mems[addr] & ms_invalid)
+        else if (s->mems[paddr] & ms_invalid)
         {
             s->wmem = 1;
             set_error(s, sim65_err_read_uninit, addr);
-            s->mems[addr] &= ~ms_invalid; // Initializes the memory
+            s->mems[paddr] &= ~ms_invalid; // Initializes the memory
         }
-        return s->mem[addr];
+        return s->mem[paddr];
     }
 }
 
 static inline uint8_t readByte(sim65 s, uint16_t addr)
 {
+    unsigned paddr = map_addr(s, addr);
     // Slow read if memory is undefined, invalid or a callback location:
-    return likely(!(s->mems[addr] & (ms_undef | ms_invalid | ms_callback))) ? s->mem[addr] : readByte_slow(s, addr);
+    return likely(!(s->mems[paddr] & (ms_undef | ms_invalid | ms_callback))) ? s->mem[paddr]
+                                                                             : readByte_slow(s, addr, paddr);
 }
 
-static void writeByte_slow(sim65 s, uint16_t addr, uint8_t val)
+static void writeByte_slow(sim65 s, uint16_t addr, unsigned paddr, uint8_t val)
 {
-    if (!s->mems[addr])
+    if (!s->mems[paddr])
     {
-        if (val != s->mem[addr])
+        if (val != s->mem[paddr])
         {
-            s->wmem      = 1;
-            s->mem[addr] = val;
+            s->wmem       = 1;
+            s->mem[paddr] = val;
         }
         return;
     }
     s->wmem = 1;
-    if (likely(!(s->mems[addr] & ~ms_invalid)))
+    if (likely(!(s->mems[paddr] & ~ms_invalid)))
     {
-        s->mem[addr]  = val;
-        s->mems[addr] = 0;
+        s->mem[paddr]  = val;
+        s->mems[paddr] = 0;
     }
-    else if ((s->mems[addr] & ms_callback) && s->cb_write[addr])
-        set_error(s, s->cb_write[addr](s, &s->r, addr, val), addr);
-    else if (s->mems[addr] & ms_undef)
+    else if ((s->mems[paddr] & ms_callback) && s->cb_write[paddr])
+        set_error(s, s->cb_write[paddr](s, &s->r, addr, val), addr);
+    else if (s->mems[paddr] & ms_undef)
         set_error(s, sim65_err_write_undef, addr);
-    else if (s->mems[addr] & ms_rom)
+    else if (s->mems[paddr] & ms_rom)
         set_error(s, sim65_err_write_rom, addr);
 }
 
 static inline void writeByte(sim65 s, uint16_t addr, uint8_t val)
 {
+    unsigned paddr = map_addr(s, addr);
     // Slow write if memory have any flag (rom, undefined, invalid or a callback location):
-    if (likely(!(s->mems[addr]) && !s->do_prof))
-        s->mem[addr] = val;
+    if (likely(!(s->mems[paddr]) && !s->do_prof))
+        s->mem[paddr] = val;
     else
-        writeByte_slow(s, addr, val);
+        writeByte_slow(s, addr, paddr, val);
 }
 
 static inline uint16_t readWord(sim65 s, uint16_t addr)
@@ -451,7 +527,7 @@ static int readIndY(sim65 s, unsigned addr)
         if (s->do_prof)
         {
             s->prof.ind_y_extra++;
-            s->prof.extra[(s->r.pc - 2) & 0xFFFF]++;
+            s->prof.extra[prof_addr(s, s->r.pc - 2)]++;
         }
     }
     return readByte(s, 0xFFFF & (addr + s->r.y));
@@ -569,7 +645,7 @@ static void do_branch(sim65 s, int8_t off, uint8_t mask, int cond)
         s->cycles++;
         if (s->do_prof)
         {
-            s->prof.branch[(s->r.pc - 2) & 0xFFFF]++;
+            s->prof.branch[prof_addr(s, s->r.pc - 2)]++;
             s->prof.branch_taken++;
         }
         uint16_t val = (s->r.pc + off) & 0xFFFF;
@@ -578,7 +654,7 @@ static void do_branch(sim65 s, int8_t off, uint8_t mask, int cond)
             s->cycles++;
             if (s->do_prof)
             {
-                s->prof.extra[(s->r.pc - 2) & 0xFFFF]++;
+                s->prof.extra[prof_addr(s, s->r.pc - 2)]++;
                 s->prof.branch_extra++;
             }
         }
@@ -595,7 +671,7 @@ static void do_extra_absx(sim65 s, unsigned addr)
         s->cycles++;
         if (s->do_prof)
         {
-            s->prof.extra[(s->r.pc - 3) & 0xFFFF]++;
+            s->prof.extra[prof_addr(s, s->r.pc - 3)]++;
             s->prof.abs_x_extra++;
         }
     }
@@ -608,7 +684,7 @@ static void do_extra_absy(sim65 s, unsigned addr)
         s->cycles++;
         if (s->do_prof)
         {
-            s->prof.extra[(s->r.pc - 3) & 0xFFFF]++;
+            s->prof.extra[prof_addr(s, s->r.pc - 3)]++;
             s->prof.abs_y_extra++;
         }
     }
@@ -852,7 +928,8 @@ static void do_extra_absy(sim65 s, unsigned addr)
 // Special case BIT instructions as sometimes are used to SKIP
 void do_bit(sim65 s, uint16_t addr)
 {
-    if ((s->mems[addr] & ms_invalid) && !(s->mems[addr] & ms_callback))
+    unsigned paddr = map_addr(s, addr);
+    if ((s->mems[paddr] & ms_invalid) && !(s->mems[paddr] & ms_callback))
         s->p_valid |= (FLAG_N | FLAG_V | FLAG_Z);
     else
     {
@@ -904,13 +981,22 @@ static int next(sim65 s)
 {
     unsigned ins, data, val;
 
+    // Return from sim65_call(), independent of the current memory mapping
+    if (unlikely(s->in_call && s->r.pc == 0xFFFF))
+    {
+        set_error(s, sim65_err_call_ret, s->r.pc);
+        if (get_error_exit(s))
+            return -1;
+    }
+
     // Dump memory if this address is a breakpoint
     check_dump_breakpoint(s, s->r.pc);
 
     // See if out vector
-    if (s->cb_exec[s->r.pc])
+    unsigned paddr = map_addr(s, s->r.pc);
+    if (s->cb_exec[paddr])
     {
-        set_error(s, s->cb_exec[s->r.pc](s, &s->r, s->r.pc, sim65_cb_exec), s->r.pc);
+        set_error(s, s->cb_exec[paddr](s, &s->r, s->r.pc, sim65_cb_exec), s->r.pc);
         if (get_error_exit(s))
             return -1;
     }
@@ -1118,12 +1204,13 @@ enum sim65_error sim65_run(sim65 s, struct sim65_reg *regs, unsigned addr)
                 break;
 
             // Update profile information
-            unsigned cyc = s->cycles - old_cycles;
+            unsigned cyc    = s->cycles - old_cycles;
+            unsigned pc_idx = prof_addr(s, old_regs.pc);
             s->prof.instructions++;
-            s->prof.cycles[old_regs.pc & 0xFFFF] += cyc;
+            s->prof.cycles[pc_idx] += cyc;
             if (s->r.a == old_regs.a && s->r.x == old_regs.x && s->r.y == old_regs.y && s->r.p == old_regs.p && s->r.s == old_regs.s && s->r.pc == old_regs.pc + ilen[ins] && !s->wmem)
             {
-                s->prof.mflag[old_regs.pc] += cyc;
+                s->prof.mflag[pc_idx] += cyc;
             }
         }
     }
@@ -1137,13 +1224,6 @@ enum sim65_error sim65_run(sim65 s, struct sim65_reg *regs, unsigned addr)
     return s->error;
 }
 
-// Called on return from simulated code
-static int sim65_rts_callback(sim65 s, struct sim65_reg *regs,
-                              unsigned addr, int data)
-{
-    return (int)sim65_err_call_ret;
-}
-
 // Calls the emulator at given code, ends on RTS
 enum sim65_error sim65_call(sim65 s, struct sim65_reg *regs, unsigned addr)
 {
@@ -1153,10 +1233,11 @@ enum sim65_error sim65_call(sim65 s, struct sim65_reg *regs, unsigned addr)
 
     // Save original PC
     unsigned old_pc = s->r.pc;
+    int old_in_call = s->in_call;
 
     // Use 0xFFFF as return address
-    s->r.pc = 0xFFFF;
-    sim65_add_callback(s, 0xFFFF, sim65_rts_callback, sim65_cb_exec);
+    s->r.pc    = 0xFFFF;
+    s->in_call = 1;
 
     // Execute a JSR
     do_jsr(s, addr);
@@ -1171,6 +1252,7 @@ enum sim65_error sim65_call(sim65 s, struct sim65_reg *regs, unsigned addr)
         s->r.pc = old_pc;
         err = s->error = sim65_err_none;
     }
+    s->in_call = old_in_call;
 
     return err;
 }
@@ -1815,6 +1897,11 @@ uint16_t sim65_error_addr(sim65 s)
     return s->err_addr;
 }
 
+unsigned sim65_error_phys_addr(sim65 s)
+{
+    return map_addr(s, s->err_addr);
+}
+
 const char *sim65_error_str(sim65 s, enum sim65_error e)
 {
     const char *err[1 - sim65_err_user] = {
@@ -1846,7 +1933,7 @@ void sim65_lbl_add(sim65 s, uint16_t addr, const char *lbl)
         return;
     // Allocate labels if not already done
     if (!s->labels)
-        s->labels = (char *)calloc(MAXRAM, 32);
+        s->labels = (char *)calloc(0x10000, 32);
     char *l = get_label(s, addr);
     strncpy(l, lbl, 31);
     l[31] = 0;

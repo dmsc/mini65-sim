@@ -569,9 +569,9 @@ void atari_init(sim65 s, emu_options *opts)
     atari_peek_char = sys_peek_char;
 
     // Add 52k of uninitialized ram, maximum possible for the Atari architecture.
-    sim65_add_ram(s, 0, MAX_RAM);
+    sim65_add_phys_ram(s, 0, MAX_RAM);
     // Add 4 banks of 16K (130XE).
-    sim65_add_ram(s, 0x10000, 0x10000);
+    sim65_add_phys_ram(s, 0x10000, 0x10000);
     // Add hardware handlers
     atari_hardware_init(s);
     // Add ROM handlers

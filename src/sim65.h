@@ -97,10 +97,23 @@ struct sim65_profile
     } total;
 };
 
+/// Physical memory size, including 64K extended RAM and 16K ROM.
+#define SIM65_PHYS_SIZE 0x24000
+
 /// Creates new simulator state, with no address regions defined.
 sim65 sim65_new();
 /// Deletes simulator state, freeing all memory.
 void sim65_free(sim65 s);
+/// Maps a range of 256-byte logical pages to physical pages.
+/// Addresses and length must be 256-byte aligned.
+void sim65_map_range(sim65 s, unsigned laddr, unsigned paddr, unsigned len);
+/// Returns the physical address corresponding to a logical address.
+unsigned sim65_phys_addr(const sim65 s, uint16_t addr);
+/// Converts a physical address back to its canonical logical address.
+/// Returns 0 on success, -1 if the physical address is not mapped.
+int sim65_phys_to_logical(const sim65 s, unsigned paddr, uint16_t *addr);
+/// Adds an uninitialized physical RAM region.
+void sim65_add_phys_ram(sim65 s, unsigned addr, unsigned len);
 /// Adds an uninitialized RAM region.
 void sim65_add_ram(sim65 s, unsigned addr, unsigned len);
 /// Adds a zeroed RAM region.
@@ -199,6 +212,8 @@ void sim65_print_reg(const sim65 s, FILE *f);
 
 /// Returns memory address of last error
 uint16_t sim65_error_addr(sim65 s);
+/// Returns physical address of last error
+unsigned sim65_error_phys_addr(sim65 s);
 
 /// Returns string representing error value
 const char *sim65_error_str(sim65 s, enum sim65_error e);
