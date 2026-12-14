@@ -20,6 +20,7 @@
 #include "atari_mem.h"
 #include "atcio.h"
 #include "atsio.h"
+#include "cart.h"
 #include "cioload_bin.h"
 #include "hw.h"
 #include "mathpack.h"
@@ -89,6 +90,8 @@ static void atari_apply_map(sim65 s)
         sim65_map_range(s, 0xC000, 0x0C000, 0x1000);
         sim65_map_range(s, 0xD800, 0x21800, 0x2800);
     }
+    // Cartridge ROM overlays RAM/ROM in its address range
+    atari_cart_apply_map(s);
 }
 
 void atari_portb_write(sim65 s, unsigned char val)
@@ -328,8 +331,17 @@ static void atari_bios_init(sim65 s)
     dpoke(s, 10, 0xFFFF); // DOSVEC, go to DOS vector, use $FFFF as simulation return
     sim65_add_callback_range(s, 0x10, 2, sim_overwrite_dosvec, sim65_cb_write);
     dpoke(s, 14, 0x800); // APPHI, lowest usable RAM area
-    unsigned app_ram = atari_xl_mode ? XL_APP_RAM : APP_RAM;
-    unsigned vid_ram = atari_xl_mode ? XL_VID_RAM : VID_RAM;
+    unsigned app_ram    = atari_xl_mode ? XL_APP_RAM : APP_RAM;
+    unsigned vid_ram    = atari_xl_mode ? XL_VID_RAM : VID_RAM;
+    unsigned ram_top    = APP_RAM / 256;
+    unsigned cart_limit = atari_cart_mem_limit();
+    if (cart_limit)
+    {
+        // Move the OS screen below the cartridge address space
+        app_ram = cart_limit - 0x3E1;
+        vid_ram = cart_limit - 0x3C0;
+        ram_top = cart_limit >> 8;
+    }
     dpoke(s, MEMTOP, app_ram);
     dpoke(s, MEMLO, LOW_RAM);
     poke(s, CH, 0xFF);
@@ -339,7 +351,8 @@ static void atari_bios_init(sim65 s)
     poke(s, OLDCHR, 0);
     dpoke(s, OLDADR, vid_ram);
     // programs writing to the screen directly.
-    poke(s, RAMTOP, APP_RAM / 256);
+    poke(s, RAMTOP, ram_top);
+    poke(s, RAMSIZ, ram_top);
     poke(s, SHFLOK, 64);
 }
 
@@ -510,7 +523,7 @@ static const struct
 
     { "RUNAD", RUNAD },   // Binary load RUN ADDRESS
     { "INITAD", INITAD }, // Binary load INIT ADDRESS
-    { "RAMSIZ", 0x02E4 }, // RAM SIZE (HI BYTE ONLY)
+    { "RAMSIZ", RAMSIZ }, // RAM SIZE (HI BYTE ONLY)
     { "MEMTOP", MEMTOP }, // TOP OF AVAILABLE USER MEMORY
     { "MEMTOP+1", 0x02E6 },
     { "MEMLO", MEMLO }, // BOTTOM OF AVAILABLE USER MEMORY
@@ -648,6 +661,8 @@ void atari_init(sim65 s, emu_options *opts)
     atari_apply_map(s);
     // Add hardware handlers
     atari_hardware_init(s);
+    // Add cartridge handlers
+    atari_cart_init(s);
     // Add ROM handlers
     atari_bios_init(s);
     if (atari_flags & atari_opt_font)

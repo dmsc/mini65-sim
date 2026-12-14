@@ -33,6 +33,7 @@
 #define LOGCOL 0x63
 #define ADRESS 0x64
 #define RAMTOP 0x6A
+#define RAMSIZ 0x02E4
 #define ESCFLG 0x02A2
 #define TABMAP 0x02A3
 #define LOGMAP 0x02B2

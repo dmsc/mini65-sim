@@ -16,6 +16,7 @@
  * with this program.  If not, see <http://www.gnu.org/licenses/>
  */
 #include "atari.h"
+#include "cart.h"
 #include "sim65.h"
 #include <getopt.h>
 #include <inttypes.h>
@@ -49,6 +50,8 @@ static void print_help(void)
                     " -R <path>: Set a root path for emulated DOS device.\n"
                     " -I <file>: Loads a disk image for SIO emulation.\n"
                     "            If no executable is given, boots from this image.\n"
+                    " -C <file>: Loads a CART cartridge image (types 1, 2, 12, 13, 15).\n"
+                    "            If no executable/image is given, boots from the cartridge.\n"
                     " -e <lvl> : Sets the error level to 'none', 'mem' or 'full'\n"
                     " -t <file>: Store simulation trace into file\n"
                     " -l <file>: Loads label file, used in simulation trace. With multiple\n"
@@ -245,9 +248,9 @@ int main(int argc, char **argv)
     prog_name            = argv[0];
     unsigned rom         = 0;
     const char *profname = 0, *profdata = 0, *load_img = 0;
-    const char *rootpath = 0;
-    emu_options opts     = { .get_char = 0, .put_char = 0, .flags = 0 };
-    sim65 s              = sim65_new();
+    const char *cart_file = 0, *rootpath = 0;
+    emu_options opts = { .get_char = 0, .put_char = 0, .flags = 0 };
+    sim65 s          = sim65_new();
 
     if (!s)
         exit_error("internal error");
@@ -259,7 +262,7 @@ int main(int argc, char **argv)
         exit_error("out of memory");
     int nbp = 0;
 
-    while ((opt = getopt(argc, argv, "t:dbhr:l:e:p:P:I:DR:o:B:")) != -1)
+    while ((opt = getopt(argc, argv, "t:dbhr:l:e:p:P:I:DR:o:B:C:")) != -1)
     {
         switch (opt)
         {
@@ -275,6 +278,9 @@ int main(int argc, char **argv)
                 break;
             case 'I': // load image
                 load_img = optarg;
+                break;
+            case 'C': // load cartridge
+                cart_file = optarg;
                 break;
             case 'b': // binary/raw
                 opts.get_char = raw_get_char;
@@ -335,8 +341,12 @@ int main(int argc, char **argv)
         print_error("only one filename allowed");
     else if (optind < argc)
         fname = argv[optind];
-    else if (!load_img)
+    else if (!load_img && !cart_file)
         print_error("missing filename");
+
+    // Load cartridge image before initializing the Atari memory map
+    if (cart_file && atari_cart_load(s, cart_file))
+        exit_error("error loading cartridge file");
 
     // Initialize Atari emu
     atari_init(s, &opts);
@@ -392,12 +402,20 @@ int main(int argc, char **argv)
         if (e == sim65_err_user)
             exit_error("error reading binary file");
     }
-    else
+    else if (load_img)
     {
         e = atari_boot_image(s);
         if (e == sim65_err_user)
             exit_error("error booting from disk image");
     }
+    else if (cart_file)
+    {
+        e = atari_cart_boot(s);
+        if (e == sim65_err_user)
+            exit_error("error booting from cartridge");
+    }
+    else
+        e = sim65_err_user;
     // start
     if (e == sim65_err_cycle_limit)
     {
