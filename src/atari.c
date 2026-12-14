@@ -33,6 +33,70 @@
 
 enum atari_opts_flags atari_flags = 0;
 
+// Physical memory map:
+//   $00000-$0FFFF: 64K main RAM
+//   $10000-$1FFFF: 64K extended RAM (four 16K banks)
+//   $20000-$23FFF: 16K system ROM
+//     $21000-$23FFF maps logical $D000-$FFFF in both modes
+//     $20000-$20FFF maps logical $C000-$CFFF in XL mode only
+static int atari_xl_mode;
+static unsigned char atari_portb = 0xFF;
+
+unsigned char atari_portb_read(void)
+{
+    return atari_portb;
+}
+
+static void atari_apply_map(sim65 s)
+{
+    // Fixed main RAM regions
+    sim65_map_range(s, 0x0000, 0x00000, 0x4000);
+    sim65_map_range(s, 0x8000, 0x08000, 0x4000);
+    // Extended bank or base RAM at $4000-$7FFF
+    if (atari_xl_mode && !(atari_portb & 0x10))
+    {
+        unsigned bank = (atari_portb >> 2) & 3;
+        sim65_map_range(s, 0x4000, 0x10000 + bank * 0x4000, 0x4000);
+    }
+    else
+        sim65_map_range(s, 0x4000, 0x04000, 0x4000);
+    // Hardware I/O window
+    sim65_map_range(s, 0xD000, SIM65_IO_BASE, 0x800);
+    // ROM / RAM under ROM
+    if (atari_xl_mode)
+    {
+        if (atari_portb & 0x01)
+        {
+            // OS ROM enabled
+            sim65_map_range(s, 0xC000, 0x20000, 0x1000);
+            sim65_map_range(s, 0xD800, 0x21800, 0x2800);
+        }
+        else
+        {
+            // RAM under OS ROM
+            sim65_map_range(s, 0xC000, 0x0C000, 0x1000);
+            sim65_map_range(s, 0xD800, 0x0D800, 0x2800);
+        }
+    }
+    else
+    {
+        // Atari 800: RAM at $C000-$CFFF, 12K ROM at $D000-$FFFF
+        sim65_map_range(s, 0xC000, 0x0C000, 0x1000);
+        sim65_map_range(s, 0xD800, 0x21800, 0x2800);
+    }
+}
+
+void atari_portb_write(sim65 s, unsigned char val)
+{
+    unsigned char old = atari_portb;
+    atari_portb       = val;
+    if (atari_xl_mode && old != val)
+    {
+        sim65_dprintf(s, "PIA: PORTB $%02x -> $%02x", old, val);
+        atari_apply_map(s);
+    }
+}
+
 // Standard put/get character
 static int sys_proc_char(int c)
 {
@@ -549,7 +613,9 @@ int atari_get_flags(sim65 s)
 void atari_init(sim65 s, emu_options *opts)
 {
     // Init flags
-    atari_flags = opts ? opts->flags : 0;
+    atari_flags   = opts ? opts->flags : 0;
+    atari_xl_mode = !!(atari_flags & atari_opt_xl);
+    atari_portb   = 0xFF;
     // Full E: editor emulation is the default, unless disabled
     atari_opt_full_editor = 0 == (atari_flags & atari_opt_no_editor);
     // Init callbacks
@@ -568,10 +634,11 @@ void atari_init(sim65 s, emu_options *opts)
     }
     atari_peek_char = sys_peek_char;
 
-    // Add 52k of uninitialized ram, maximum possible for the Atari architecture.
-    sim65_add_phys_ram(s, 0, MAX_RAM);
-    // Add 4 banks of 16K (130XE).
+    // Add 64K main RAM and 64K extended RAM (four 16K banks).
+    sim65_add_phys_ram(s, 0x00000, 0x10000);
     sim65_add_phys_ram(s, 0x10000, 0x10000);
+    // Map active memory before installing ROM callbacks
+    atari_apply_map(s);
     // Add hardware handlers
     atari_hardware_init(s);
     // Add ROM handlers
@@ -762,6 +829,10 @@ int atari_add_option(emu_options *opt, const char *str)
             opt->flags &= ~atari_opt_no_editor;
         else if (!strncasecmp("noeditor", p, n))
             opt->flags |= atari_opt_no_editor;
+        else if (!strncasecmp("xl", p, n))
+            opt->flags |= atari_opt_xl;
+        else if (!strncasecmp("800", p, n))
+            opt->flags &= ~atari_opt_xl;
         else
             return 1;
         p = e + (0 != *e);

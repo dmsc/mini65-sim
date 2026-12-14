@@ -65,8 +65,9 @@
 #define DISKD_BASE 0xE528
 
 // Address for DOS handlers
-#define DOSCP_BASE  0xE540
-#define COMTAB_BASE 0xE550
+#define DOSCP_BASE 0xE540
+// Writable emulated DOS data lives in low RAM
+#define COMTAB_BASE 0x0680
 
 // IOCB in zero page
 #define ICHIDZ (0x20) //        HANDLER INDEX NUMBER (FF = IOCB FREE)

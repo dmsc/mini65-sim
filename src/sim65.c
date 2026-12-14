@@ -28,9 +28,7 @@
 #include <unistd.h>
 
 #define MAXRAM SIM65_PHYS_SIZE
-// 8 virtual pages for the hardware I/O window at D000-D7FF
-#define IO_BASE 0x24000
-#define MAXMEM  (IO_BASE + 0x800)
+#define MAXMEM (SIM65_IO_BASE + 0x800)
 
 // Memory status codes
 #define ms_undef    1
@@ -555,11 +553,11 @@ static void writeIndY(sim65 s, unsigned addr, unsigned val)
 #define FLAG_V SIM65_FLAG_V
 #define FLAG_N SIM65_FLAG_N
 
-#define SETZ(a) set_flags(s, FLAG_Z, (a)&0xFF ? 0 : FLAG_Z)
+#define SETZ(a) set_flags(s, FLAG_Z, (a) & 0xFF ? 0 : FLAG_Z)
 #define SETC(a) set_flags(s, FLAG_C, (a) ? FLAG_C : 0)
 #define SETV(a) set_flags(s, FLAG_V, (a) ? FLAG_V : 0)
 #define SETD(a) set_flags(s, FLAG_D, (a) ? FLAG_D : 0)
-#define SETN(a) set_flags(s, FLAG_N, (a)&0x80 ? FLAG_N : 0)
+#define SETN(a) set_flags(s, FLAG_N, (a) & 0x80 ? FLAG_N : 0)
 #define SETI(a) set_flags(s, FLAG_I, (a) ? FLAG_I : 0)
 #define GETC    get_flags(s, FLAG_C)
 #define GETD    get_flags(s, FLAG_D)
@@ -2093,61 +2091,4 @@ int sim65_get_label_addr(const sim65 s, const char *name, uint16_t *addr)
             return 0;
         }
     return -1;
-}
-
-// memswap from CCAN
-#define MEMSWAP_TMP_SIZE 256
-static void memswap(void *a, void *b, size_t n)
-{
-    uint8_t *ap = a;
-    uint8_t *bp = b;
-    uint8_t tmp[MEMSWAP_TMP_SIZE];
-
-    while (n >= MEMSWAP_TMP_SIZE)
-    {
-        memcpy(tmp, bp, MEMSWAP_TMP_SIZE);
-        memcpy(bp, ap, MEMSWAP_TMP_SIZE);
-        memcpy(ap, tmp, MEMSWAP_TMP_SIZE);
-
-        ap += MEMSWAP_TMP_SIZE;
-        bp += MEMSWAP_TMP_SIZE;
-        n -= MEMSWAP_TMP_SIZE;
-    }
-    if (n)
-    {
-        memcpy(tmp, bp, n);
-        memcpy(bp, ap, n);
-        memcpy(ap, tmp, n);
-    }
-}
-#define aswap(arr, a, b, n) \
-    memswap((arr) + a, (arr) + b, sizeof(arr[0]) * n)
-
-int sim65_swap_bank(sim65 s, uint16_t main_address, uint32_t bank_address, uint16_t size)
-{
-    // Area must be inside memory
-    if (main_address + size > 0x10000 || bank_address + size > MAXRAM)
-        return 0;
-    // Ignore swapping same addresses
-    if (main_address == bank_address)
-        return 1;
-    // And can't overlap
-    if (main_address < bank_address && main_address + size > bank_address)
-        return 0;
-    if (bank_address < main_address && bank_address + size > main_address)
-        return 0;
-    // Swap all data
-    aswap(s->mem, main_address, bank_address, size);
-    aswap(s->mems, main_address, bank_address, size);
-    aswap(s->cb_read, main_address, bank_address, size);
-    aswap(s->cb_write, main_address, bank_address, size);
-    aswap(s->cb_exec, main_address, bank_address, size);
-    if (s->do_prof)
-    {
-        aswap(s->prof.cycles, main_address, bank_address, size);
-        aswap(s->prof.branch, main_address, bank_address, size);
-        aswap(s->prof.extra, main_address, bank_address, size);
-        aswap(s->prof.mflag, main_address, bank_address, size);
-    }
-    return 1;
 }

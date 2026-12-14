@@ -58,7 +58,9 @@ enum atari_opts_flags
     // Flag for using the original Atari math pack
     atari_opt_atari_mathpack = 8,
     // Flag for using the simple E: stream mode (no editor emulation)
-    atari_opt_no_editor = 16
+    atari_opt_no_editor = 16,
+    // Flag for XL/XE memory map and banking
+    atari_opt_xl = 32
 };
 
 typedef struct
@@ -91,6 +93,9 @@ void atari_dos_add_cmdline(sim65 s, const char *cmd);
 void atari_dos_set_root(sim65 s, const char *path);
 // Get current emulation flags
 int atari_get_flags(sim65 s);
+// Read and write the PIA PORTB register (memory banking control)
+unsigned char atari_portb_read(void);
+void atari_portb_write(sim65 s, unsigned char val);
 // Current value of the keyboard register CH ($2FC), $FF if none pending.
 // Reads the value stored by the emulation or an explicit program write,
 // without consuming any character from the input stream.
