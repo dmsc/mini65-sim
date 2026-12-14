@@ -373,6 +373,21 @@ void sim65_add_phys_ram(sim65 s, unsigned addr, unsigned len)
         s->mems[addr] &= ~ms_undef;
 }
 
+void sim65_add_phys_rom(sim65 s, unsigned addr, const unsigned char *data, unsigned len)
+{
+    unsigned end = addr + len;
+    if (addr >= MAXRAM)
+        return;
+    if (end >= MAXRAM)
+        end = MAXRAM;
+    for (; addr < end; addr++, data++)
+    {
+        s->mems[addr] &= ~(ms_undef | ms_invalid);
+        s->mems[addr] |= ms_rom;
+        s->mem[addr] = *data;
+    }
+}
+
 void sim65_add_ram(sim65 s, unsigned addr, unsigned len)
 {
     for (unsigned i = 0; i < len; i++)

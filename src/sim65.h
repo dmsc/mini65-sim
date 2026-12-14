@@ -120,6 +120,8 @@ char *sim65_format_addr(const sim65 s, char *buf, uint16_t addr);
 char *sim65_format_phys(const sim65 s, char *buf, unsigned paddr);
 /// Adds an uninitialized physical RAM region.
 void sim65_add_phys_ram(sim65 s, unsigned addr, unsigned len);
+/// Adds a ROM region with the given data at a physical address.
+void sim65_add_phys_rom(sim65 s, unsigned addr, const unsigned char *data, unsigned len);
 /// Adds an uninitialized RAM region.
 void sim65_add_ram(sim65 s, unsigned addr, unsigned len);
 /// Adds a zeroed RAM region.
