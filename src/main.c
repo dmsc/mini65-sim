@@ -36,10 +36,11 @@ static void print_help(void)
                     " -d: Print debug messages to standard error\n"
                     " -b: Use binary for standard input and output, the default is to\n"
                     "     translate ATASCII to ASCII and vice-versa\n"
-                    " -B <addr>: Dump the full 64K memory to 'atarisim-<addr>.<n>.dump'\n"
-                    "            the first time execution reaches the given address.\n"
-                    "            <addr> can be a number or a label loaded with '-l'.\n"
-                    "            Can be used multiple times.\n"
+                    " -B <addr>: Dump the full 144K physical memory to\n"
+                    "            'atarisim-<addr>.<n>.dump' the first time execution\n"
+                    "            reaches the given address.  <addr> can be a logical\n"
+                    "            address, a label, a 5-digit physical address or\n"
+                    "            PP:LLLL shorthand.  Can be used multiple times.\n"
                     " -D: Don´t emulate DOS device.\n"
                     " -o <opt>:  Set advanced emulation options.\n"
                     " -R <path>: Set a root path for emulated DOS device.\n"
@@ -63,7 +64,11 @@ static void print_help(void)
                     " atarimath : Use original Atari math pack\n"
                     " editor    : Full E: editor emulation (logical lines, tab stops,\n"
                     "             ESC handling, screen RAM write-through) (default)\n"
-                    " noeditor  : Simple E: stream mode; no editing, no screen emulation\n",
+                    " noeditor  : Simple E: stream mode; no editing, no screen emulation\n"
+                    " xl        : Emulate XL/XE memory map with 16K ROM and banking (default)\n"
+                    " 800       : Emulate Atari 800 memory map with 12K ROM at $D000\n"
+                    " font      : Populate ROM $E000-$E3FF with Atari character font\n"
+                    " cioload   : Load XEX with a 6502 CIO stub via C: instead of directly\n",
             prog_name);
 }
 
