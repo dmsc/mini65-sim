@@ -616,7 +616,7 @@ void atari_init(sim65 s, emu_options *opts)
 {
     // Init flags
     atari_flags   = opts ? opts->flags : 0;
-    atari_xl_mode = !!(atari_flags & atari_opt_xl);
+    atari_xl_mode = !(atari_flags & atari_opt_800);
     atari_portb   = 0xFF;
     // Full E: editor emulation is the default, unless disabled
     atari_opt_full_editor = 0 == (atari_flags & atari_opt_no_editor);
@@ -849,9 +849,9 @@ int atari_add_option(emu_options *opt, const char *str)
         else if (!strncasecmp("noeditor", p, n))
             opt->flags |= atari_opt_no_editor;
         else if (!strncasecmp("xl", p, n))
-            opt->flags |= atari_opt_xl;
+            opt->flags &= ~atari_opt_800;
         else if (!strncasecmp("800", p, n))
-            opt->flags &= ~atari_opt_xl;
+            opt->flags |= atari_opt_800;
         else if (!strncasecmp("font", p, n))
             opt->flags |= atari_opt_font;
         else if (!strncasecmp("cioload", p, n))
