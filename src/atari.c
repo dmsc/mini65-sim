@@ -713,7 +713,7 @@ enum sim65_error atari_xex_load(sim65 s, const char *name, int check)
         {
             if (check && state != 7)
             {
-                sim65_eprintf(s, "%S: truncated file", name);
+                sim65_eprintf(s, "%s: truncated file", name);
                 fclose(f);
                 return sim65_err_user;
             }
@@ -734,7 +734,10 @@ enum sim65_error atari_xex_load(sim65 s, const char *name, int check)
             case 0: // 0: Read first $FF
             case 1: // 1: Read second $FF
                 if (c != 0xFF)
+                {
+                    fclose(f);
                     return sim65_err_user;
+                }
                 break;
             case 2: // 2: Read first byte of load address
                 saddr = c;
