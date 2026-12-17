@@ -252,7 +252,10 @@ void sim65_set_cycle_limit(sim65 s, uint64_t limit)
 
 sim65 sim65_new()
 {
-    sim65 s       = (sim65)calloc(sizeof(struct sim65s), 1);
+    sim65 s = (sim65)calloc(1, sizeof(struct sim65s));
+    if (!s)
+        return 0;
+    s->errlvl     = sim65_errlvl_default;
     s->trace_file = stderr;
     s->r.s        = 0xFF;
     s->p_valid    = 0xFF;
