@@ -53,5 +53,8 @@ Advanced options include `-o font` (Atari font at `$E000-$E3FF`) and
 `-o cioload` (install a 6502 XEX loader at `$0400` that reads through
 CIO channel 1 on `C:` from the host XEX file passed on the command line).
 The `-B` dump breakpoint writes the full physical memory image, and
-profiling is keyed by physical address.
+profiling is keyed by physical address.  `-B` accepts logical addresses,
+labels, `PP:LLLL` hex shorthand and physical addresses; numeric addresses
+use C syntax, so physical addresses need a `0x` prefix (for example
+`0x30000`), while a bare number is interpreted as decimal.
 

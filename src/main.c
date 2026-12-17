@@ -39,8 +39,11 @@ static void print_help(void)
                     " -B <addr>: Dump the full physical memory to\n"
                     "            'atarisim-<addr>.<n>.dump' the first time execution\n"
                     "            reaches the given address.  <addr> can be a logical\n"
-                    "            address, a label, a 5-digit physical address or\n"
-                    "            PP:LLLL shorthand.  Can be used multiple times.\n"
+                    "            address, a label, a physical address or PP:LLLL\n"
+                    "            shorthand.  Numeric addresses use C syntax: physical\n"
+                    "            addresses need a '0x' prefix (for example 0x30000),\n"
+                    "            a bare number is interpreted as decimal.  Can be used\n"
+                    "            multiple times.\n"
                     " -D: Don´t emulate DOS device.\n"
                     " -o <opt>:  Set advanced emulation options.\n"
                     " -R <path>: Set a root path for emulated DOS device.\n"
@@ -103,7 +106,7 @@ static struct bp_addr get_breakpoint_addr(const sim65 s, const char *arg)
         char *e1, *e2;
         unsigned long pp = strtoul(arg, &e1, 16);
         unsigned long la = strtoul(colon + 1, &e2, 16);
-        if (e1 == colon && *colon && *e2 == 0 && pp <= 0x23 && la <= 0xFFFF)
+        if (e1 == colon && colon != arg && colon[1] && *e2 == 0 && pp < (SIM65_MAX_RAM >> 12) && la <= 0xFFFF)
         {
             bp.addr = (pp << 12) | (la & 0xFFF);
             bp.phys = 1;
@@ -113,6 +116,8 @@ static struct bp_addr get_breakpoint_addr(const sim65 s, const char *arg)
     else
     {
         char *end;
+        // Numeric addresses are parsed as C literals; physical addresses
+        // need a 0x prefix, otherwise numbers are interpreted as decimal.
         unsigned long addr = strtoul(arg, &end, 0);
         if (*arg && !*end)
         {
