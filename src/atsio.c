@@ -117,13 +117,20 @@ int atari_sio_load_image(sim65 s, const char *file_name)
             return 1;
         }
         // Allocate new storage
-        uint8_t *data = malloc(ssz * num_sectors);
+        uint8_t *data = malloc((size_t)ssz * num_sectors);
+        if (!data)
+        {
+            sim65_eprintf(s, "%s: out of memory", file_name);
+            fclose(f);
+            return 1;
+        }
         // Read 3 first sectors
-        for (int i = 0; i < num_sectors; i++)
+        for (unsigned i = 0; i < num_sectors; i++)
         {
             if (1 != fread(data + ssz * i, (i < 3 && pad_size) ? 128 : ssz, 1, f))
             {
-                sim65_eprintf(s, "%s: ATR file too short at sector %d", file_name, i + 1);
+                sim65_eprintf(s, "%s: ATR file too short at sector %u", file_name, i + 1);
+                free(data);
                 fclose(f);
                 return 1;
             }
