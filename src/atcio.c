@@ -220,6 +220,7 @@ static int cio_error(sim65 s, struct sim65_reg *regs, const char *err, unsigned 
 {
     regs->y = value & 0xFF;
     sim65_set_flags(s, SIM65_FLAG_N, SIM65_FLAG_N);
+    sim65_set_flags(s, SIM65_FLAG_C, SIM65_FLAG_C);
     sim65_dprintf(s, "CIO: %s", err);
     return 1;
 }
@@ -486,6 +487,8 @@ static int sim_CIOV(sim65 s, struct sim65_reg *regs, unsigned addr, int data)
             // Found, call open
             call_devtab(s, regs, DEVR_OPEN);
         cio_store(s, regs);
+        // XL OS CCO loop leaves carry set on all CIOV returns
+        sim65_set_flags(s, SIM65_FLAG_C, SIM65_FLAG_C);
         return 0;
     }
 
@@ -493,8 +496,11 @@ static int sim_CIOV(sim65 s, struct sim65_reg *regs, unsigned addr, int data)
     {
         // CIO channel not open
         if (com == 12)
-            // Already closed,
+        {
+            // Already closed; OS still leaves carry set
+            sim65_set_flags(s, SIM65_FLAG_C, SIM65_FLAG_C);
             return 0;
+        }
         else if (com < 12)
             // Invalid function
             return cio_error(s, regs, "channel not open", 133);
@@ -513,15 +519,15 @@ static int sim_CIOV(sim65 s, struct sim65_reg *regs, unsigned addr, int data)
             }
             // Copy Y to ICSTA
             poke(s, regs->x + ICSTA, regs->y);
+            sim65_set_flags(s, SIM65_FLAG_C, SIM65_FLAG_C);
             return 0;
         }
     }
 
     cio_do_command(s, regs);
     cio_store(s, regs);
-    // XL OS device calls via GETCHR leave carry set for non-zero status
-    if (com == 6 || com == 7)
-        sim65_set_flags(s, SIM65_FLAG_C, regs->y ? SIM65_FLAG_C : 0);
+    // XL OS CCO loop leaves carry set on all CIOV returns
+    sim65_set_flags(s, SIM65_FLAG_C, SIM65_FLAG_C);
 
     return 0;
 }
@@ -681,13 +687,16 @@ static int sim_CASET(sim65 s, struct sim65_reg *regs, unsigned addr, int data)
     switch (addr & 7)
     {
         case DEVR_OPEN:
-            if (caset_stream)
+            if (!caset_stream)
             {
-                rewind(caset_stream);
-                regs->y = 1;
+                regs->y = 0x82; // no host C: stream attached / already closed
+                return 0;
             }
+            rewind(caset_stream);
+            regs->y = 1;
             return 0;
         case DEVR_CLOSE:
+            atari_caset_close_host();
             regs->y = 1;
             return 0;
         case DEVR_GET:
