@@ -169,6 +169,11 @@ void sim65_map_range(sim65 s, unsigned laddr, unsigned paddr, unsigned len)
 {
     if ((laddr & 0xFF) || (paddr & 0xFF) || (len & 0xFF))
         return;
+    uint16_t pc        = s->r.pc;
+    unsigned old_phys  = map_addr(s, pc);
+    unsigned old_phys1 = map_addr(s, (uint16_t)(pc + 1));
+    uint8_t old_byte   = s->mem[old_phys];
+    uint8_t old_byte1  = s->mem[old_phys1];
     while (len)
     {
         unsigned lpage = (laddr & 0xFFFF) >> 8;
@@ -180,6 +185,16 @@ void sim65_map_range(sim65 s, unsigned laddr, unsigned paddr, unsigned len)
         laddr += 0x100;
         paddr += 0x100;
         len -= 0x100;
+    }
+    unsigned new_phys  = map_addr(s, pc);
+    unsigned new_phys1 = map_addr(s, (uint16_t)(pc + 1));
+    uint8_t new_byte   = s->mem[new_phys];
+    uint8_t new_byte1  = s->mem[new_phys1];
+    if ((new_phys != old_phys || new_phys1 != old_phys1) && (new_byte != old_byte || new_byte1 != old_byte1))
+    {
+        sim65_eprintf(s,
+                      "warning: memory map changed under PC $%04X (%02X %02X -> %02X %02X)",
+                      pc, old_byte, old_byte1, new_byte, new_byte1);
     }
 }
 
@@ -1238,9 +1253,10 @@ enum sim65_error sim65_run(sim65 s, struct sim65_reg *regs, unsigned addr)
             // If profiling, store old info for each instruction
             uint64_t old_cycles = 0;
             struct sim65_reg old_regs;
-            old_cycles = s->cycles;
-            old_regs   = s->r;
-            s->wmem    = 0;
+            old_cycles      = s->cycles;
+            old_regs        = s->r;
+            s->wmem         = 0;
+            unsigned pc_idx = prof_addr(s, old_regs.pc);
 
             // Execute instruction
             int ins = next(s);
@@ -1248,8 +1264,7 @@ enum sim65_error sim65_run(sim65 s, struct sim65_reg *regs, unsigned addr)
                 break;
 
             // Update profile information
-            unsigned cyc    = s->cycles - old_cycles;
-            unsigned pc_idx = prof_addr(s, old_regs.pc);
+            unsigned cyc = s->cycles - old_cycles;
             s->prof.instructions++;
             s->prof.cycles[pc_idx] += cyc;
             if (s->r.a == old_regs.a && s->r.x == old_regs.x && s->r.y == old_regs.y && s->r.p == old_regs.p && s->r.s == old_regs.s && s->r.pc == old_regs.pc + ilen[ins] && !s->wmem)
