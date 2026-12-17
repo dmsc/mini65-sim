@@ -25,7 +25,10 @@ start:
         STA ICBAL+$10
         LDA #>cname
         STA ICBAH+$10
-        STA ICAX1+$10   ; cname is in page 4; read mode is 4
+        .if >cname <> 4
+        LDA #4
+        .endif
+        STA ICAX1+$10   ; read mode = 4
         LDY #3
         JSR cio_l0
         BMI fault
