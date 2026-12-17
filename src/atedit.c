@@ -59,6 +59,31 @@ static void editr_cursor_update(sim65 s, unsigned row, unsigned col);
 
 static int logmap_get(sim65 s, unsigned row);
 
+// Sanitized accessors for guest-writable editor state.
+static unsigned editr_cursor_row(sim65 s)
+{
+    unsigned row = peek(s, ROWCRS);
+    return row < SCR_ROWS ? row : SCR_ROWS - 1;
+}
+
+static unsigned editr_cursor_col(sim65 s)
+{
+    unsigned col = dpeek(s, COLCRS);
+    return col < SCR_COLS ? col : SCR_COLS - 1;
+}
+
+static unsigned editr_left_margin(sim65 s)
+{
+    unsigned margin = peek(s, LMARGN);
+    return margin < SCR_COLS ? margin : SCR_COLS - 1;
+}
+
+static unsigned editr_right_margin(sim65 s)
+{
+    unsigned margin = peek(s, RMARGN);
+    return margin < SCR_COLS ? margin : SCR_COLS - 1;
+}
+
 // Find the last non-blank character in the logical line starting at the
 // current cursor position.  A logical line continues while the next row's
 // LOGMAP bit is clear.  The scan respects RMARGN on every physical row.
@@ -83,10 +108,8 @@ static void editr_get_begin_at(sim65 s, unsigned row, unsigned col)
     end_col = col;
     while (1)
     {
-        unsigned limit = peek(s, RMARGN);
+        unsigned limit = editr_right_margin(s);
         unsigned c;
-        if (limit >= SCR_COLS)
-            limit = SCR_COLS - 1;
         for (c = col; c <= limit; c++)
         {
             if (atari_screen_get(row, c) != ' ')
@@ -99,9 +122,7 @@ static void editr_get_begin_at(sim65 s, unsigned row, unsigned col)
         if (row + 1 >= SCR_ROWS || logmap_get(s, row + 1))
             break;
         row++;
-        col = peek(s, LMARGN);
-        if (col >= SCR_COLS)
-            break;
+        col = editr_left_margin(s);
     }
 
     if (!found)
@@ -115,7 +136,7 @@ static void editr_get_begin_at(sim65 s, unsigned row, unsigned col)
 
 static void editr_get_begin(sim65 s)
 {
-    editr_get_begin_at(s, peek(s, ROWCRS), dpeek(s, COLCRS));
+    editr_get_begin_at(s, editr_cursor_row(s), editr_cursor_col(s));
 }
 
 // Snapshot a typed input line before RETURN performs EOL/scroll processing.
@@ -139,9 +160,9 @@ static void editr_input_finalize(sim65 s)
             if (len + 1 < sizeof(editr_input_buf))
                 editr_input_buf[len++] = atari_screen_get(row, col);
             col++;
-            if (col > (unsigned)peek(s, RMARGN))
+            if (col > editr_right_margin(s))
             {
-                col = peek(s, LMARGN);
+                col = editr_left_margin(s);
                 row++;
             }
         }
@@ -187,7 +208,7 @@ static int editr_get_record(sim65 s)
     if (editr_get_empty)
     {
         editr_get_active = 0;
-        editr_cursor_update(s, peek(s, ROWCRS), dpeek(s, COLCRS));
+        editr_cursor_update(s, editr_cursor_row(s), editr_cursor_col(s));
         return 0x9B;
     }
 
@@ -196,16 +217,16 @@ static int editr_get_record(sim65 s)
     if (row > editr_get_end_row || (row == editr_get_end_row && col > editr_get_end_col))
     {
         editr_get_active = 0;
-        editr_cursor_update(s, peek(s, ROWCRS), dpeek(s, COLCRS));
+        editr_cursor_update(s, editr_cursor_row(s), editr_cursor_col(s));
         return 0x9B;
     }
 
     c = atari_screen_get(row, col);
 
     col++;
-    if (col > (unsigned)peek(s, RMARGN))
+    if (col > editr_right_margin(s))
     {
-        col = peek(s, LMARGN);
+        col = editr_left_margin(s);
         row++;
     }
     editr_get_row = row;
@@ -294,6 +315,8 @@ static void editr_cursor_update(sim65 s, unsigned row, unsigned col)
 static void editr_sync_pixel(sim65 s, unsigned row, unsigned col)
 {
     if (!atari_opt_full_editor)
+        return;
+    if (row >= SCR_ROWS || col >= SCR_COLS)
         return;
     unsigned addr   = dpeek(s, SAVMSC) + row * 40 + col;
     unsigned char c = editr_scr[row * SCR_COLS + col];
@@ -426,7 +449,7 @@ static void editr_scr_del_line(sim65 s, unsigned row);
 // (matches the ROM's RET3/RET4 scroll loop).
 static void editr_ret(sim65 s, unsigned *row, unsigned *col)
 {
-    *col = peek(s, LMARGN);
+    *col = editr_left_margin(s);
     if (*row < SCR_ROWS - 1)
     {
         (*row)++;
@@ -544,6 +567,11 @@ static void editr_ins_logical(sim65 s, unsigned row, unsigned col)
     unsigned r          = row;
     unsigned c          = col;
     unsigned char saved = ' ';
+    unsigned lmargin    = editr_left_margin(s);
+    unsigned rmargin    = editr_right_margin(s);
+
+    if (row >= SCR_ROWS || col >= SCR_COLS)
+        return;
 
     /* Shift the current logical line right by one position, starting at the
      * cursor.  Continue through continuation rows, but stop at the end of the
@@ -555,11 +583,11 @@ static void editr_ins_logical(sim65 s, unsigned row, unsigned col)
         editr_sync_pixel(s, r, c);
         saved = next;
 
-        if (c < (unsigned)peek(s, RMARGN))
+        if (c < rmargin)
             c++;
         else
         {
-            c = peek(s, LMARGN);
+            c = lmargin;
             r++;
             if (r >= SCR_ROWS || logmap_get(s, r))
                 break;
@@ -576,15 +604,20 @@ static void editr_del_logical(sim65 s, unsigned row, unsigned col)
 {
     unsigned start_lc = compute_logcol(s, row, col);
     unsigned prev_row = row, prev_col = col;
+    unsigned lmargin = editr_left_margin(s);
+    unsigned rmargin = editr_right_margin(s);
+
+    if (row >= SCR_ROWS || col >= SCR_COLS)
+        return;
 
     while (1)
     {
         // Advance to next position
         unsigned next_col = prev_col + 1;
         unsigned next_row = prev_row;
-        if (next_col > (unsigned)peek(s, RMARGN))
+        if (next_col > rmargin)
         {
-            next_col = peek(s, LMARGN);
+            next_col = lmargin;
             next_row = prev_row + 1;
             if (next_row >= SCR_ROWS)
                 break;
@@ -610,9 +643,9 @@ static void editr_del_logical(sim65 s, unsigned row, unsigned col)
 
     // Check if the physical line is now empty — if so, collapse it
     // (like DWQ/DLN1 in the ROM)
-    unsigned line_start_col = peek(s, LMARGN);
+    unsigned line_start_col = lmargin;
     int empty               = 1;
-    for (unsigned c = line_start_col; c <= (unsigned)peek(s, RMARGN); c++)
+    for (unsigned c = line_start_col; c <= rmargin; c++)
     {
         if (editr_scr[row * SCR_COLS + c] != ' ')
         {
@@ -637,8 +670,8 @@ static int editr_type_input(sim65 s)
 {
     int c;
 
-    editr_input_start_row = peek(s, ROWCRS);
-    editr_input_start_col = dpeek(s, COLCRS);
+    editr_input_start_row = editr_cursor_row(s);
+    editr_input_start_col = editr_cursor_col(s);
     editr_input_active    = 1;
 
     for (;;)
@@ -659,23 +692,25 @@ static int editr_type_input(sim65 s)
 // Simplified stream mode for the E: device: no screen contents are emulated.
 static void editr_put_stream(sim65 s, unsigned char c)
 {
-    unsigned row = peek(s, ROWCRS);
-    unsigned col = dpeek(s, COLCRS);
+    unsigned row     = editr_cursor_row(s);
+    unsigned col     = editr_cursor_col(s);
+    unsigned lmargin = editr_left_margin(s);
+    unsigned rmargin = editr_right_margin(s);
     atari_put_char(c);
     if (c == 0x9B) // EOL: next row, left margin
     {
-        col = peek(s, LMARGN);
+        col = lmargin;
         if (row < SCR_ROWS - 1)
             row++;
     }
     else if (c == 0x7D) // clear screen: home the cursor
     {
         row = 0;
-        col = peek(s, LMARGN);
+        col = lmargin;
     }
     else if (c == 0x7E) // backspace
     {
-        if (col > peek(s, LMARGN))
+        if (col > lmargin)
             col--;
     }
     else if (c >= 0x1C && c <= 0x1F) // cursor arrows
@@ -684,9 +719,9 @@ static void editr_put_stream(sim65 s, unsigned char c)
             row--;
         else if (c == 0x1D && row < SCR_ROWS - 1)
             row++;
-        else if (c == 0x1E && col > peek(s, LMARGN))
+        else if (c == 0x1E && col > lmargin)
             col--;
-        else if (c == 0x1F && col < peek(s, RMARGN))
+        else if (c == 0x1F && col < rmargin)
             col++;
     }
     else if ((c & 0x7F) < 0x1C || ((c & 0x7F) >= 0x20 && (c & 0x7F) <= 0x7E))
@@ -694,9 +729,9 @@ static void editr_put_stream(sim65 s, unsigned char c)
         // Graphical ($00-$1B) and printable ($20-$7E) characters
         // advance the cursor (mask bit 7: inverse ATASCII).
         col++;
-        if (col > peek(s, RMARGN))
+        if (col > rmargin)
         {
-            col = peek(s, LMARGN);
+            col = lmargin;
             if (row < SCR_ROWS - 1)
                 row++;
         }
@@ -712,8 +747,10 @@ static void editr_put_stream(sim65 s, unsigned char c)
 // echo_host controls the optional host-output stream; keyboard input uses 0.
 static void editr_put_char(sim65 s, unsigned char c, int echo_host)
 {
-    unsigned row = peek(s, ROWCRS);
-    unsigned col = dpeek(s, COLCRS);
+    unsigned row     = editr_cursor_row(s);
+    unsigned col     = editr_cursor_col(s);
+    unsigned lmargin = editr_left_margin(s);
+    unsigned rmargin = editr_right_margin(s);
     editr_cursor_restore(s);
     // Special characters are consumed by the editor without
     // advancing the cursor (unless stated otherwise).
@@ -745,7 +782,7 @@ static void editr_put_char(sim65 s, unsigned char c, int echo_host)
             // (bypassing the control-char filter in editr_sync_pixel).
             editr_scr[row * SCR_COLS + col] = c;
             editr_sync_pixel(s, row, col);
-            if (col >= peek(s, RMARGN))
+            if (col >= rmargin)
             {
                 editr_ret_wrap(s, &row, &col);
                 advance = 0;
@@ -770,13 +807,13 @@ static void editr_put_char(sim65 s, unsigned char c, int echo_host)
                     // margin, top row).
                     editr_scr_clear(s);
                     row = 0;
-                    col = peek(s, LMARGN);
+                    col = lmargin;
                     // LOGCOL resets with the cursor position (CHM).
-                    poke(s, LOGCOL, peek(s, LMARGN));
+                    poke(s, LOGCOL, lmargin);
                     advance = 0;
                     break;
                 case 0x7E: // backspace: delete char left of cursor
-                    if (col > peek(s, LMARGN))
+                    if (col > lmargin)
                     {
                         col--;
                         editr_scr_del(s, row, col);
@@ -799,17 +836,17 @@ static void editr_put_char(sim65 s, unsigned char c, int echo_host)
                     break;
                 case 0x1E: // move cursor left
                     advance = 0;
-                    if (col > peek(s, LMARGN))
+                    if (col > lmargin)
                         col--;
                     else
-                        col = peek(s, RMARGN);
+                        col = rmargin;
                     break;
                 case 0x1F: // move cursor right
                     advance = 0;
-                    if (col < peek(s, RMARGN))
+                    if (col < rmargin)
                         col++;
                     else
-                        col = peek(s, LMARGN);
+                        col = lmargin;
                     break;
                 case 0x1B: // ESC: set ESCFLG, next char printed verbatim
                     poke(s, ESCFLG, 0x80);
@@ -845,7 +882,7 @@ static void editr_put_char(sim65 s, unsigned char c, int echo_host)
                         editr_scr_del_line(s, row);
                         logmap_shift_up(s, row);
                     } while (!logmap_get(s, row));
-                    col     = peek(s, LMARGN);
+                    col     = lmargin;
                     advance = 0;
                     break;
                 case 0x9D: // insert line
@@ -869,7 +906,7 @@ static void editr_put_char(sim65 s, unsigned char c, int echo_host)
                     if (c != 0xFD && c != 0x9B && !(c >= 0x1C && c <= 0x1F))
                     {
                         editr_scr_put(s, row, col, c);
-                        if (col >= peek(s, RMARGN))
+                        if (col >= rmargin)
                         {
                             // Wrap: character extends the logical line
                             editr_ret_wrap(s, &row, &col);
@@ -887,7 +924,7 @@ static void editr_put_char(sim65 s, unsigned char c, int echo_host)
         if (echo_host) atari_put_char(c);
         if (c == 0x9B)
         {
-            col = peek(s, LMARGN);
+            col = lmargin;
             if (row < SCR_ROWS - 1)
                 row++;
             else
@@ -896,9 +933,9 @@ static void editr_put_char(sim65 s, unsigned char c, int echo_host)
         else
         {
             editr_scr_put(s, row, col, c);
-            if (col >= peek(s, RMARGN))
+            if (col >= rmargin)
             {
-                col = peek(s, LMARGN);
+                col = lmargin;
                 if (row < SCR_ROWS - 1)
                     row++;
                 else
