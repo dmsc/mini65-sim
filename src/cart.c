@@ -232,8 +232,8 @@ enum sim65_error atari_cart_boot(sim65 s)
     // OS cartridge presence signature: byte at $BFFC must be zero.
     if (peek(s, 0xBFFC) != 0)
     {
-        sim65_dprintf(s, "cartridge has no OS signature");
-        return sim65_err_none;
+        sim65_eprintf(s, "cartridge has no OS signature");
+        return sim65_err_user;
     }
     // The OS calls cartridge INIT during cold start with COLDST set, then
     // clears COLDST before starting the cartridge.
