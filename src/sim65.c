@@ -99,6 +99,7 @@ static int get_error_exit(sim65 s)
         case sim65_err_read_uninit:
         case sim65_err_read_undef:
         case sim65_err_write_rom:
+        case sim65_err_uninit_flags:
             e = (s->errlvl >= sim65_errlvl_full);
             break;
         case sim65_err_exec_uninit:
@@ -227,13 +228,7 @@ static void set_flags(sim65 s, uint8_t mask, uint8_t val)
 static uint8_t get_flags(sim65 s, uint8_t mask)
 {
     if (0 != (s->p_valid & mask))
-    {
-        char abuf[16];
-        set_error(s, sim65_err_exec_uninit, s->r.pc);
-        sim65_format_addr(s, abuf, s->r.pc);
-        sim65_dprintf(s, "using uninitialized flags ($%02X) at PC=%s",
-                      s->p_valid & mask, abuf);
-    }
+        set_error(s, sim65_err_uninit_flags, s->r.pc);
     return s->r.p & mask;
 }
 
@@ -2033,7 +2028,7 @@ unsigned sim65_error_phys_addr(sim65 s)
 
 const char *sim65_error_str(sim65 s, enum sim65_error e)
 {
-    const char *err[1 - sim65_err_user] = {
+    const char *err[1 - sim65_err_uninit_flags] = {
         "no error",
         "instruction read from undefined memory",
         "instruction read from uninitialized memory",
@@ -2045,13 +2040,14 @@ const char *sim65_error_str(sim65 s, enum sim65_error e)
         "invalid instruction executed",
         "return from emulator",
         "cycle limit reached",
-        "user defined error"
+        "user defined error",
+        "using uninitialized flags"
     };
 
     if (e > sim65_err_none)
         e = sim65_err_none;
-    else if (e < sim65_err_user)
-        e = sim65_err_user;
+    else if (e < sim65_err_uninit_flags)
+        e = sim65_err_uninit_flags;
     return err[-e];
 }
 
