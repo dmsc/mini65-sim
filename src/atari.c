@@ -32,7 +32,7 @@
 #define MAX_RAM (0xD000) // RAM up to 0xD000 (52k)
 #define APP_RAM (0xC000) // Usable to applications 0xC000 (48k)
 #define LOW_RAM (0x0700) // Reserved to the OS up to 0x0700 (1.75k)
-#define VID_RAM (0xC000) // Video RAM from 0xC000) (4k reserved for video)
+#define VID_RAM (0xC020) // Video RAM from 0xC020 (DL at 0xC000)
 // XL/XE defaults: screen at top of usable RAM, below the OS ROM
 #define XL_APP_RAM (0xBC1F)
 #define XL_VID_RAM (0xBC40)
@@ -288,6 +288,28 @@ static int sim_os_exit(sim65 s, struct sim65_reg *regs, unsigned addr, int data)
     return sim65_err_call_ret;
 }
 
+// Create the standard 40x24 text mode 2 display list (32 bytes) and
+// initialize the display-list shadows.
+static void atari_init_display_list(sim65 s, unsigned screen, unsigned dl)
+{
+    unsigned start = dl;
+    // 24 blank scanlines
+    for (unsigned i = 0; i < 3; i++)
+        poke(s, dl++, 0x70);
+    // LMS + mode 2 at screen memory
+    poke(s, dl++, 0x42);
+    dpoke(s, dl, screen);
+    dl += 2;
+    // Remaining 23 text rows
+    for (unsigned i = 0; i < 23; i++)
+        poke(s, dl++, 0x02);
+    // Jump and wait for vertical blank back to the start
+    poke(s, dl++, 0x41);
+    dpoke(s, dl, start);
+    dpoke(s, SDLSTL, start);
+    poke(s, SDMCTL, 0x22);
+}
+
 static void atari_bios_init(sim65 s)
 {
     // Adds 32 bytes of zeroed RAM at $80
@@ -347,6 +369,7 @@ static void atari_bios_init(sim65 s)
     poke(s, CH, 0xFF);
     poke(s, CH1, 0xFF);
     dpoke(s, SAVMSC, vid_ram);
+    atari_init_display_list(s, vid_ram, vid_ram - 32);
     poke(s, DINDEX, 0);
     poke(s, OLDCHR, 0);
     dpoke(s, OLDADR, vid_ram);
