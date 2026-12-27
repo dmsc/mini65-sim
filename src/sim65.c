@@ -97,11 +97,11 @@ static int get_error_exit(sim65 s)
             // Never exit and don't print the error
             return 0;
         case sim65_err_read_uninit:
+        case sim65_err_read_undef:
         case sim65_err_write_rom:
             e = (s->errlvl >= sim65_errlvl_full);
             break;
         case sim65_err_exec_uninit:
-        case sim65_err_read_undef:
         case sim65_err_write_undef:
             e = (s->errlvl >= sim65_errlvl_memory);
             break;

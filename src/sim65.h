@@ -36,7 +36,7 @@ enum sim65_error
     sim65_err_none        = 0,
     sim65_err_exec_undef  = -1,  // 0
     sim65_err_exec_uninit = -2,  // 1
-    sim65_err_read_undef  = -3,  // 1
+    sim65_err_read_undef  = -3,  // 2
     sim65_err_read_uninit = -4,  // 2
     sim65_err_write_undef = -5,  // 1
     sim65_err_write_rom   = -6,  // 2
@@ -52,7 +52,7 @@ enum sim65_error_lvl
 {
     /// Only return on unhandled errors: BRK, invalid instructions, undefined memory execution.
     sim65_errlvl_none = 0,
-    /// Also return on most memory errors, ignore write to ROM and read from uninitialized.
+    /// Also return on most memory errors, ignore write to ROM and reads from uninitialized/undefined memory.
     sim65_errlvl_memory = 1,
     /// Return in all errors.
     sim65_errlvl_full = 2,
